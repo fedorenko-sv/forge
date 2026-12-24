@@ -36,24 +36,25 @@ func TestOtherWPStubsRemainIntact(t *testing.T) {
 	ctx := context.Background()
 	rc := domain.RunContext{RunID: "run-9", TaskID: "t9"}
 
+	// WP-5 is no longer a stub: run the real fake-runner path instead of
+	// asserting a panic — the guard now checks that the neighbour stays
+	// contract-valid, stubbed or implemented.
+	t.Setenv("FORGE_CODEGEN_FAKE", "1")
 	codegen, err := f.Codegen(ctx, domain.CodegenInput{RunContext: rc})
 	if err != nil {
-		t.Fatalf("WP-5 Codegen stub: %v", err)
+		t.Fatalf("WP-5 Codegen (fake runner): %v", err)
 	}
 	if err := codegen.Validate(); err != nil {
-		t.Errorf("WP-5 Codegen stub output invalid: %v", err)
+		t.Errorf("WP-5 Codegen output invalid: %v", err)
 	}
 
 	deploy, err := f.Deploy(ctx, domain.DeployInput{RunContext: rc, Artifact: codegen.Artifact, Entry: codegen.Entry})
 	if err != nil {
-		t.Fatalf("WP-5 Deploy stub: %v", err)
+		t.Fatalf("WP-5 Deploy: %v", err)
 	}
 	if err := deploy.Validate(); err != nil {
-		t.Errorf("WP-5 Deploy stub output invalid: %v", err)
+		t.Errorf("WP-5 Deploy output invalid: %v", err)
 	}
-	// NOTE (reported in wp-3-notes): the WP-5 stub concatenates
-	// trimSlash(DeployBase)+runID+"/" and drops the separating slash when
-	// DeployBase ends in "/". We assert containment only; WP-5 owns the fix.
 	if !strings.Contains(deploy.BaseURL, "run-9") {
 		t.Errorf("deploy BaseURL=%q must reference the run id", deploy.BaseURL)
 	}
