@@ -5,6 +5,8 @@ package browser
 import (
 	"bytes"
 	"context"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,9 +28,15 @@ func TestCDPSmokeAgainstComposeChromium(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
+	// Skip only when the endpoint is not there at all (no compose stack);
+	// a reachable-but-broken browser must fail loudly, not skip.
+	if !tcpReachable(ctx, cdpHostPort(addr)) {
+		t.Skipf("CDP endpoint %s not deployed (tcp closed)", addr)
+	}
+
 	dial, shutdown := RodDialer(addr, testLog())
 	if err := probeCDP(ctx, dial); err != nil {
-		t.Skipf("CDP endpoint %s unavailable: %v", addr, err)
+		t.Fatalf("CDP endpoint %s unusable: %v", addr, err)
 	}
 	defer func() { _ = shutdown() }()
 
@@ -102,7 +110,7 @@ func TestCDPSmokeAgainstComposeChromium(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WriteScreenshot: %v", err)
 	}
-	if ref.RelPath != runID+"/qa/smoke_escape.png" {
+	if ref.RelPath != runID+"/qa/escape.png" {
 		t.Fatalf("unexpected rel path %q", ref.RelPath)
 	}
 	onDisk, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(ref.RelPath)))
@@ -132,4 +140,34 @@ func probeCDP(ctx context.Context, dial Dialer) error {
 		return err
 	}
 	return drv.Close()
+}
+
+// tcpReachable reports whether host:port accepts a TCP connection.
+func tcpReachable(ctx context.Context, hostPort string) bool {
+	d := net.Dialer{Timeout: 2 * time.Second}
+	conn, err := d.DialContext(ctx, "tcp", hostPort)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// cdpHostPort extracts host:port from the configured CDP address.
+func cdpHostPort(addr string) string {
+	if u, err := url.Parse(addr); err == nil && u.Host != "" {
+		if u.Port() == "" {
+			switch u.Scheme {
+			case "https", "wss":
+				return u.Host + ":443"
+			default:
+				return u.Host + ":80"
+			}
+		}
+		return u.Host
+	}
+	if !strings.Contains(addr, ":") {
+		return addr + ":9222" // launcher.ResolveURL convention: bare port/host
+	}
+	return addr
 }
