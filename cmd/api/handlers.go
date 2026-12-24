@@ -209,13 +209,18 @@ func (s *server) describeRun(ctx context.Context, runID string) (*temporalView, 
 		return nil, fmt.Errorf("temporal describe: %w", err)
 	}
 	info := desc.GetWorkflowExecutionInfo()
-	return &temporalView{
+	v := &temporalView{
 		Status:        info.GetStatus().String(),
 		WorkflowType:  info.GetType().GetName(),
-		StartTime:     info.GetStartTime().AsTime().UTC().Format(time.RFC3339),
-		CloseTime:     info.GetCloseTime().AsTime().UTC().Format(time.RFC3339),
 		HistoryLength: info.GetHistoryLength(),
-	}, nil
+	}
+	if st := info.GetStartTime(); st != nil {
+		v.StartTime = st.AsTime().UTC().Format(time.RFC3339)
+	}
+	if ct := info.GetCloseTime(); ct != nil {
+		v.CloseTime = ct.AsTime().UTC().Format(time.RFC3339)
+	}
+	return v, nil
 }
 
 // ---- in-memory store (dev mode without DATABASE_URL, unit tests) -------------
