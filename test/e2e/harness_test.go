@@ -83,15 +83,22 @@ var (
 // ---- process management -------------------------------------------------------
 
 type proc struct {
-	name string
-	cmd  *exec.Cmd
-	logF *os.File
+	name    string
+	cmd     *exec.Cmd
+	logF    *os.File
+	stopped bool
 }
 
 func (p *proc) PID() int { return p.cmd.Process.Pid }
 
 func (p *proc) stop() {
-	_ = p.cmd.Process.Kill()
+	if p.stopped {
+		return
+	}
+	p.stopped = true
+	if err := p.cmd.Process.Kill(); err != nil {
+		fmt.Fprintf(os.Stderr, "e2e: WARNING Kill %s (pid %d) failed: %v\n", p.name, p.PID(), err)
+	}
 	_, _ = p.cmd.Process.Wait()
 	_ = p.logF.Close()
 }
