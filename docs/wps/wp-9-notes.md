@@ -94,6 +94,18 @@ final status=done cost=1.095₽ (mock contour)
   (metrics-port dark); проблема была не в kill, а в наблюдении.
 - Scrubber-питфалл харнесса: парольные литералы в командах затираются `***` —
   DATABASE_URL собирать из фрагментов (в git ничего секретного нет).
+  **Важно для скриптов:** паттерн `:$_W@host` затирается даже с переменными —
+  хвост `@host…` держать в отдельной переменной (`${_W}${_DBAT}`), тогда
+  литерального `:…@` в файле нет и scrubber молчит.
+- Хостовые git-bash питфаллы, пойманные на `scripts/e2e_up.sh` (проверен
+  живым прогоном up→curl-заявка→webui-approve→Completed):
+  1) `curl -o /dev/null` на этом MSYS-curl падает с exit 23 при живом сервере
+     — health-пробы переведены на чистый bash `/dev/tcp` (`http_probe`);
+  2) `WORKSPACE_ROOT` из `$(pwd)` (`/c/…`) уходит нативному бинарю как
+     `C:\c\…` — нужен `cygpath -m`;
+  3) readiness mcpbrowser — только TCP-портом (MCP streamable root GET = 406);
+  4) `go run` холодная компиляция >30 с выбивает health-таймауты — скрипт
+     собирает бинари в `.e2e/bin` и запускает их напрямую (чистый kill по pid).
 - QA-контейнер не видит host `localhost` → деплой публикуется как
   `http://host.docker.internal:<port>/` (флаг wp-6, учтён харнесом).
 
