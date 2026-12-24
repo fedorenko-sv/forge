@@ -1,0 +1,78 @@
+// WP-3 factory wiring tests: activities.New defaults + the neighbouring WP
+// stubs (WP-5/6/7) must stay intact and contract-valid.
+package activities
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/fedorenko-sv/forge/internal/approval"
+	"github.com/fedorenko-sv/forge/internal/config"
+	"github.com/fedorenko-sv/forge/internal/domain"
+	"github.com/fedorenko-sv/forge/internal/orchestrator"
+)
+
+func TestNewAppliesDefaults(t *testing.T) {
+	var a orchestrator.Activities = New(Deps{Cfg: &config.Config{WorkspaceRoot: t.TempDir()}}, quietLog())
+	// No Chat injected → New wires llm.NewStageMock(), so the offline demo
+	// contract answers and the WP-3 pipeline runs with zero config.
+	res, err := a.Score(context.Background(), domain.ScoreInput{Task: testTask()})
+	if err != nil {
+		t.Fatalf("default Chat wiring failed: %v", err)
+	}
+	if res.Score <= 0 || res.Cost.TokensIn == 0 {
+		t.Fatalf("default Chat returned no fixture result: %+v", res)
+	}
+}
+
+// Neighbour-package guard (DoD: no stub from another WP was deleted or broken):
+// Codegen/Deploy stay schema-valid canned results, BrowserQA returns a canned
+// PASS, RequestApproval enqueues into the in-memory queue.
+func TestOtherWPStubsRemainIntact(t *testing.T) {
+	cfg := &config.Config{WorkspaceRoot: t.TempDir(), DeployBase: "http://localhost:8095/"}
+	q := approval.NewMem()
+	f := New(Deps{Cfg: cfg, Queue: q}, quietLog())
+	ctx := context.Background()
+	rc := domain.RunContext{RunID: "run-9", TaskID: "t9"}
+
+	codegen, err := f.Codegen(ctx, domain.CodegenInput{RunContext: rc})
+	if err != nil {
+		t.Fatalf("WP-5 Codegen stub: %v", err)
+	}
+	if err := codegen.Validate(); err != nil {
+		t.Errorf("WP-5 Codegen stub output invalid: %v", err)
+	}
+
+	deploy, err := f.Deploy(ctx, domain.DeployInput{RunContext: rc, Artifact: codegen.Artifact, Entry: codegen.Entry})
+	if err != nil {
+		t.Fatalf("WP-5 Deploy stub: %v", err)
+	}
+	if err := deploy.Validate(); err != nil {
+		t.Errorf("WP-5 Deploy stub output invalid: %v", err)
+	}
+	// NOTE (reported in wp-3-notes): the WP-5 stub concatenates
+	// trimSlash(DeployBase)+runID+"/" and drops the separating slash when
+	// DeployBase ends in "/". We assert containment only; WP-5 owns the fix.
+	if !strings.Contains(deploy.BaseURL, "run-9") {
+		t.Errorf("deploy BaseURL=%q must reference the run id", deploy.BaseURL)
+	}
+
+	qa, err := f.BrowserQA(ctx, domain.QAInput{RunContext: rc, BaseURL: deploy.BaseURL,
+		Criteria: []domain.PlanCriterion{{ID: "c1", Text: "hero renders", Mandatory: true}}})
+	if err != nil {
+		t.Fatalf("WP-6 BrowserQA stub: %v", err)
+	}
+	if err := qa.Validate(); err != nil || !qa.Verdict.Pass {
+		t.Errorf("WP-6 BrowserQA stub output invalid: %v (pass=%v)", err, qa.Verdict.Pass)
+	}
+
+	id, err := f.RequestApproval(ctx, domain.ApprovalRequest{RunID: "run-9", TaskID: "t9", BaseURL: deploy.BaseURL})
+	if err != nil || id == "" {
+		t.Fatalf("WP-7 RequestApproval stub: id=%q err=%v", id, err)
+	}
+	items, err := q.List(ctx)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("approval queue wiring: items=%d err=%v", len(items), err)
+	}
+}
