@@ -58,9 +58,11 @@ func New(deps Deps, log *slog.Logger) *Forge {
 	return &Forge{deps: deps, log: log}
 }
 
-// RunWorkspace returns the on-disk workspace directory for a run
+// runWorkspace returns the on-disk workspace directory for a run
 // (<WORKSPACE_ROOT>/<run_id>/). Artifact references (domain.FileRef.RelPath)
-// are relative to this directory. Owned by WP-5 helpers; frozen contract.
-func (f *Forge) RunWorkspace(runID string) string {
+// are relative to this directory. Owned by WP-5 helpers; path contract frozen.
+// Must stay UNEXPORTED: worker.RegisterActivity(*Forge) registers every
+// exported method as an activity and rejects non-activity signatures.
+func (f *Forge) runWorkspace(runID string) string {
 	return filepath.Join(f.deps.Cfg.WorkspaceRoot, runID)
 }

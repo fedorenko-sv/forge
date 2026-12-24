@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Лендинг-шаблон Forge: чистые HTML/CSS/JS без сборки.">
+  <title>Название компании — главный экран</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <header class="site-header" id="site-header">
+    <a class="brand" href="#hero" id="brand-link">Название компании</a>
+    <nav class="nav" id="site-nav" aria-label="Основная навигация">
+      <a href="#features">Преимущества</a>
+      <a href="#about">О нас</a>
+      <a href="#contact">Контакты</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" id="hero">
+      <h1 class="hero-title" id="hero-title">Название компании</h1>
+      <p class="hero-subtitle" id="hero-subtitle">
+        Короткое описание ценности: чем вы полезны клиенту и почему выбирают вас.
+      </p>
+      <a class="btn btn-primary" href="#contact" id="hero-cta">Оставить заявку</a>
+    </section>
+
+    <section class="features" id="features">
+      <h2 class="section-title" id="features-title">Преимущества</h2>
+      <ul class="feature-list">
+        <li class="feature" id="feature-1">
+          <h3>Быстро</h3>
+          <p>Заменяемый блок-плейсхолдер: опишите первый конкретный плюс.</p>
+        </li>
+        <li class="feature" id="feature-2">
+          <h3>Надёжно</h3>
+          <p>Заменяемый блок-плейсхолдер: опишите второй конкретный плюс.</p>
+        </li>
+        <li class="feature" id="feature-3">
+          <h3>Удобно</h3>
+          <p>Заменяемый блок-плейсхолдер: опишите третий конкретный плюс.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="about" id="about">
+      <h2 class="section-title" id="about-title">О нас</h2>
+      <p id="about-text">
+        Два-три предложения о компании: история, специализация, цифры.
+        Текст-заглушка для кодогенерации.
+      </p>
+    </section>
+
+    <section class="contact" id="contact">
+      <h2 class="section-title" id="contact-title">Контакты</h2>
+      <p class="contact-lead" id="contact-lead">
+        Оставьте заявку — свяжемся в течение рабочего дня.
+      </p>
+      <form class="contact-form" id="contact-form" novalidate>
+        <label for="contact-name">Имя</label>
+        <input type="text" id="contact-name" name="name" placeholder="Как к вам обращаться" required>
+
+        <label for="contact-phone">Телефон или e-mail</label>
+        <input type="text" id="contact-phone" name="contact" placeholder="+7 900 000-00-00 или mail@example.ru" required>
+
+        <label for="contact-message">Сообщение</label>
+        <textarea id="contact-message" name="message" rows="4" placeholder="Кратко о задаче" required></textarea>
+
+        <button type="submit" class="btn btn-primary" id="contact-submit">Отправить</button>
+        <p class="form-error" id="form-error" role="alert" hidden>Заполните имя, контакт и сообщение.</p>
+        <p class="form-success" id="form-success" role="status" hidden>Спасибо! Заявка принята.</p>
+      </form>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="site-footer">
+    <p>© <span id="footer-year">2026</span> Название компании. Демо-шаблон Forge.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
