@@ -59,13 +59,17 @@ func TestOtherWPStubsRemainIntact(t *testing.T) {
 		t.Errorf("deploy BaseURL=%q must reference the run id", deploy.BaseURL)
 	}
 
-	qa, err := f.BrowserQA(ctx, domain.QAInput{RunContext: rc, BaseURL: deploy.BaseURL,
-		Criteria: []domain.PlanCriterion{{ID: "c1", Text: "hero renders", Mandatory: true}}})
+	// WP-6 replaced the canned stub: the guard now runs the real BrowserQA
+	// against the scripted scaffold fake (same adaptation pattern as the
+	// WP-5 fake-runner row above, commit 86f4a2b).
+	qa, err := New(Deps{Cfg: cfg, Queue: q, Browser: newQaFake()}, quietLog()).
+		BrowserQA(ctx, domain.QAInput{RunContext: rc, BaseURL: deploy.BaseURL,
+			Criteria: []domain.PlanCriterion{{ID: "c1", Text: "hero renders", Mandatory: true}}})
 	if err != nil {
-		t.Fatalf("WP-6 BrowserQA stub: %v", err)
+		t.Fatalf("WP-6 BrowserQA: %v", err)
 	}
 	if err := qa.Validate(); err != nil || !qa.Verdict.Pass {
-		t.Errorf("WP-6 BrowserQA stub output invalid: %v (pass=%v)", err, qa.Verdict.Pass)
+		t.Errorf("WP-6 BrowserQA output invalid: %v (pass=%v)", err, qa.Verdict.Pass)
 	}
 
 	id, err := f.RequestApproval(ctx, domain.ApprovalRequest{RunID: "run-9", TaskID: "t9", BaseURL: deploy.BaseURL})
