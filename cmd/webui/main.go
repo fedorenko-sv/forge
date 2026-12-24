@@ -39,8 +39,8 @@ func main() {
 	a := &app{
 		cfg:      cfg,
 		log:      log,
-		queue:    approval.NewMem(), // WP-7 -> registry-backed queue
-		registry: registry.NewMem(), // WP-1 -> PostgresRegistry
+		queue:    approval.NewRegistryQueue(registry.NewMem()), // WP-7: queue over registry (integrator: pass the same PostgresRegistry — wp-7-notes)
+		registry: registry.NewMem(),                            // WP-1 -> PostgresRegistry
 		report:   report.StubBuilder{},
 	}
 	c, err := client.Dial(client.Options{HostPort: cfg.TemporalAddress, Namespace: cfg.TemporalNS})
