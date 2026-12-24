@@ -34,11 +34,15 @@ func main() {
 	}
 	defer c.Close()
 
-	w := tw.New(c, cfg.TaskQueue, tw.Options{})
-	// WP-8 exception: interceptors returned by tracing.Setup (OTel stage spans)
-	// must be passed into tw.Options. Noop while OTEL_EXPORTER_OTLP_ENDPOINT
-	// is unset; panics with a WP-8 marker when it is set but not yet wired.
-	_, _ = tracing.Setup(log)
+	// WP-8 exception: interceptor chain into worker.Options — metrics counters
+	// + exact-attempt registry rows first, OTel tracers after (empty while
+	// OTEL_EXPORTER_OTLP_ENDPOINT is unset).
+	metricsIc, closeRegistry := metrics.ForWorker(cfg, log)
+	defer closeRegistry()
+	traceIc, _ := tracing.Setup(log)
+	w := tw.New(c, cfg.TaskQueue, tw.Options{
+		Interceptors: append(metricsIc.WorkerInterceptors(), traceIc...),
+	})
 	w.RegisterWorkflow(orchestrator.ForgePipeline)
 	w.RegisterActivity(activities.New(activities.Deps{Cfg: cfg}, log))
 
