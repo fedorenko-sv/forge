@@ -5,18 +5,22 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"go.temporal.io/sdk/client"
 	tw "go.temporal.io/sdk/worker"
 
 	"github.com/fedorenko-sv/forge/internal/activities"
+	"github.com/fedorenko-sv/forge/internal/approval"
 	"github.com/fedorenko-sv/forge/internal/config"
 	"github.com/fedorenko-sv/forge/internal/metrics"
 	"github.com/fedorenko-sv/forge/internal/orchestrator"
+	"github.com/fedorenko-sv/forge/internal/registry"
 	"github.com/fedorenko-sv/forge/internal/tracing"
 )
 
@@ -43,8 +47,24 @@ func main() {
 	w := tw.New(c, cfg.TaskQueue, tw.Options{
 		Interceptors: append(metricsIc.WorkerInterceptors(), traceIc...),
 	})
+	// WP-9 integrator exception (pre-approved, docs/wps/wp-7-notes.md §"Проводка
+	// для интегратора"): shared registry-backed approval queue so RequestApproval
+	// lands in pending_approvals and webui/tgbot see the same queue.
+	var reg registry.Registry = registry.NewMem()
+	if cfg.DatabaseURL != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		pg, err := registry.NewPostgres(ctx, cfg.DatabaseURL)
+		if err != nil {
+			log.Error("postgres registry unavailable", "err", err)
+			os.Exit(1)
+		}
+		defer pg.Close()
+		reg = pg
+	}
 	w.RegisterWorkflow(orchestrator.ForgePipeline)
-	w.RegisterActivity(activities.New(activities.Deps{Cfg: cfg}, log))
+	w.RegisterActivity(activities.New(activities.Deps{Cfg: cfg, Registry: reg,
+		Queue: approval.NewRegistryQueue(reg)}, log))
 
 	// Prometheus surface (metrics names: internal/metrics).
 	go func() {
