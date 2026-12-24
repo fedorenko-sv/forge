@@ -32,9 +32,12 @@ services:
     environment:
       - DB=postgres12
       - DB_HOST=postgres
+      - POSTGRES_SEEDS=postgres
       - DB_PORT=5432
       - DB_USER=${FORGE_PG_USER:-temporal}
       - DB_PWD=${FORGE_PGW:-temporal}
+      - POSTGRES_USER=${FORGE_PG_USER:-temporal}
+      - POSTGRES_PWD=${FORGE_PGW:-temporal}
       - DBNAME=temporal
       - VISIBILITY_DBNAME=temporal_visibility
     ports:
