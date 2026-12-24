@@ -40,6 +40,8 @@ services:
       - POSTGRES_PWD=${FORGE_PGW:-temporal}
       - DBNAME=temporal
       - VISIBILITY_DBNAME=temporal_visibility
+      # bind all interfaces so the in-container healthcheck (127.0.0.1) passes
+      - BIND_TO_IP=0.0.0.0
     ports:
       - "7233:7233"
     healthcheck:
