@@ -45,16 +45,11 @@ func setupOTLP(log *slog.Logger, cfg Config) ([]interceptor.WorkerInterceptor, e
 	otel.SetTracerProvider(tp)
 	tracer := tp.Tracer("forge-worker")
 	log.Info("otel tracing enabled", "endpoint", cfg.Endpoint, "service_name", cfg.ServiceName)
-	act, err := sdkinterceptor.NewActivityTracer(sdkinterceptor.WithTracerProvider(tp), sdkinterceptor.WithTracer(tracer))
+	// contrib v0.9 API: one NewTracingInterceptor serves workflow+activity
+	// tracing (it implements WorkerInterceptor + HeaderPropagator).
+	ti, err := sdkinterceptor.NewTracingInterceptor(sdkinterceptor.TracerOptions{Tracer: tracer})
 	if err != nil {
 		return nil, err
 	}
-	wf, err := sdkinterceptor.NewWorkflowTracer(sdkinterceptor.WithTracerProvider(tp), sdkinterceptor.WithTracer(tracer))
-	if err != nil {
-		return nil, err
-	}
-	// contrib tracers satisfy interceptor.WorkerInterceptor; if the landed
-	// contrib version changed shapes, adapt here (this file is only compiled
-	// with `-tags otlp` after the deps merge).
-	return []interceptor.WorkerInterceptor{act, wf}, nil
+	return []interceptor.WorkerInterceptor{ti}, nil
 }
