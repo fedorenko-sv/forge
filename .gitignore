@@ -1,0 +1,10 @@
+bin/
+dist/
+workspace/
+.env
+*.log
+coverage.out
+temporal.db
+temporal-dev.db
+.idea/
+.vscode/

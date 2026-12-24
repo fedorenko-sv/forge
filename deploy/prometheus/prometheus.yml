@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+
+scrape_configs:
+  # Forge worker /metrics (workers run on the dev host; host.docker.internal
+  # resolves via extra_hosts in docker-compose.yml).
+  - job_name: forge-worker
+    static_configs:
+      - targets: ["host.docker.internal:9102"]
+        labels: { service: forge }
+
+  # Forge web UI (optional second surface; WP-8 may consolidate).
+  - job_name: forge-webui
+    static_configs:
+      - targets: ["host.docker.internal:8091"]
+        labels: { service: forge }
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

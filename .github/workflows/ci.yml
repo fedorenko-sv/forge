@@ -1,0 +1,25 @@
+# CI stub — the repo is LOCAL ONLY (no GitHub remote by design until the demo
+# is ready), so this workflow does not run yet. It mirrors the local gate:
+# build + vet + unit tests on Linux; e2e is deliberately NOT here until the
+# repo goes public (see docs/architecture-review.md R6 — local e2e is the
+# authoritative one via `go test -tags e2e ./test/e2e/...`).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: gofmt -l ./cmd ./internal && test -z "$(gofmt -l ./cmd ./internal)"
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./...
+      # - run: golangci-lint run ./...   # enable when golangci-lint version is pinned

@@ -1,0 +1,80 @@
+name: forge
+
+# App stack: run together with the infra file:
+#   docker compose -f docker-compose.yml -f docker-compose.app.yml up --build
+# The dev loop usually runs go binaries natively instead; this file exists for
+# the `docker compose up` demo goal and the README.
+
+services:
+  forge-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args: { FORGE_CMD: worker }
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      DATABASE_URL: ${FORGE_DATABASE_URL:-postgres://temporal:***@postgres:5432/temporal?sslmode=disable}
+      WORKSPACE_ROOT: /workspace
+    volumes:
+      - forge-workspace:/workspace
+      # codegen sandbox: Codex CLI runs in sibling containers (WP-5)
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      temporal:
+        condition: service_healthy
+    restart: unless-stopped
+
+  forge-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args: { FORGE_CMD: api }
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      DATABASE_URL: ${FORGE_DATABASE_URL:-postgres://temporal:***@postgres:5432/temporal?sslmode=disable}
+      WORKSPACE_ROOT: /workspace
+    volumes:
+      - forge-workspace:/workspace
+    ports:
+      - "8090:8090"
+    depends_on:
+      temporal:
+        condition: service_healthy
+
+  forge-webui:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args: { FORGE_CMD: webui }
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      DATABASE_URL: ${FORGE_DATABASE_URL:-postgres://temporal:***@postgres:5432/temporal?sslmode=disable}
+      WORKSPACE_ROOT: /workspace
+    volumes:
+      - forge-workspace:/workspace
+    ports:
+      - "8091:8091"
+    depends_on:
+      temporal:
+        condition: service_healthy
+
+  # Static artifact server for deployed runs (WP-5 may replace with its own
+  # sandbox network; keeping one shared volume means it can serve /workspace).
+  forge-static:
+    image: nginx:alpine
+    volumes:
+      - forge-workspace:/usr/share/nginx/html:ro
+    ports:
+      - "8095:80"
+
+volumes:
+  forge-workspace:

@@ -1,0 +1,84 @@
+name: forge
+
+# Infrastructure stack. The forge binaries themselves: docker-compose.app.yml
+# (dev loop normally runs api/worker/webui natively with `go run`, so this file
+# is the default `docker compose up`).
+# Ports (architecture-review R5): 5433 postgres (5432 often busy), 7233 temporal,
+# 8080 temporal UI, 9090 prometheus, 9222 CDP.
+# Dev credentials come from .env (see .env.example); defaults are local-dev only.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${FORGE_PG_USER:-temporal}
+      POSTGRES_PASSWORD: ${FORGE_PGW:-temporal}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FORGE_PG_USER:-temporal}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  temporal:
+    # auto-setup creates temporal + temporal_visibility schemas on first boot.
+    image: temporalio/auto-setup:1.29.7
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB=postgres12
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${FORGE_PG_USER:-temporal}
+      - DB_PWD=${FORGE_PGW:-temporal}
+      - DBNAME=temporal
+      - VISIBILITY_DBNAME=temporal_visibility
+    ports:
+      - "7233:7233"
+    healthcheck:
+      test: ["CMD", "temporal", "workflow", "list", "--namespace", "default"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  temporal-ui:
+    image: temporalio/ui:latest
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000
+    ports:
+      - "8080:8080"
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    # forge workers run on the host in the dev loop -> scraped via
+    # host.docker.internal (works out of the box on Docker Desktop Windows).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  chromium:
+    # headless Chromium exposing CDP on 9222; go-rod connects via BROWSER_WS_URL.
+    image: chromedp/headless-shell:stable
+    command:
+      - --no-sandbox
+      - --disable-gpu
+      - --disable-dev-shm-usage
+      - --remote-debugging-address=0.0.0.0
+      - --remote-debugging-port=9222
+    ports:
+      - "9222:9222"
+
+volumes:
+  pgdata:
