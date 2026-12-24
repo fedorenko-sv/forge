@@ -45,7 +45,7 @@ services:
     healthcheck:
       # server binds to the container IP (matchIp), not 127.0.0.1 — use the
       # auto-set TEMPORAL_ADDRESS inside the container.
-      test: ["CMD-SHELL", "temporal workflow list --namespace default --address \"$${TEMPORAL_ADDRESS:-127.0.0.1:7233}\""]
+      test: ["CMD-SHELL", "temporal workflow list --namespace default --address \"$$(hostname -i | awk '{print $$1}'):7233\""]
       interval: 10s
       timeout: 10s
       retries: 30
