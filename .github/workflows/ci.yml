@@ -1,13 +1,17 @@
-# CI stub — the repo is LOCAL ONLY (no GitHub remote by design until the demo
-# is ready), so this workflow does not run yet. It mirrors the local gate:
-# build + vet + unit tests on Linux; e2e is deliberately NOT here until the
-# repo goes public (see docs/architecture-review.md R6 — local e2e is the
-# authoritative one via `go test -tags e2e ./test/e2e/...`).
+# Forge CI (WP-9). Repo is local-only by design today, so this workflow is a
+# ready gate for when it goes public — docs/architecture-review.md R6: the
+# authoritative e2e is ALWAYS the local one (`go test -tags e2e ./test/e2e/...`
+# against the real compose contour). The nightly/manual e2e job here therefore
+# makes NO docker-in-docker promise: it only compiles and vets the tagged
+# suites, so a broken e2e build can still be caught in CI.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 3 * * *" # nightly: full gate incl. tagged compiles
 
 jobs:
   go:
@@ -18,8 +22,48 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: gofmt -l ./cmd ./internal && test -z "$(gofmt -l ./cmd ./internal)"
+      - name: gofmt gate
+        run: test -z "$(gofmt -l ./cmd ./internal ./test)"
       - run: go vet ./...
       - run: go build ./...
       - run: go test ./...
-      # - run: golangci-lint run ./...   # enable when golangci-lint version is pinned
+      # tagged suites must at least compile on every push (unit-tagged ones
+      # run nothing here; e2e/qa_live/cdp/live skip or no-op without infra)
+      - name: vet tagged builds
+        run: |
+          go vet -tags e2e ./test/...
+          go vet -tags otlp ./...
+          go vet -tags "qa_live cdp live" ./...
+      - name: unit tests incl. tags no-op paths
+        run: go test -tags "otlp" ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    continue-on-error: true # advisory until the golangci-lint version is pinned
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          args: --timeout 5m
+
+  # Full e2e needs the real contour (Temporal :7233, Postgres :5433, chromium
+  # CDP :9222). Deliberately manual-only: no docker-in-docker is promised on
+  # hosted runners; when run on a self-hosted runner with the compose stack
+  # pre-up, uncomment the step below.
+  e2e:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: build e2e binary (compile-only gate)
+        run: go test -tags e2e -c -o /dev/null ./test/e2e
+      # - name: live e2e (self-hosted runner with compose infra only)
+      #   run: go test -tags e2e ./test/e2e -v -timeout 30m

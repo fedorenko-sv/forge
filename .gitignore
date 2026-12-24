@@ -8,3 +8,6 @@ temporal.db
 temporal-dev.db
 .idea/
 .vscode/
+
+# scripts/e2e_up.sh runtime dir (pids, logs, prebuilt bins)
+.e2e/

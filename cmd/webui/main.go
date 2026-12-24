@@ -10,9 +10,11 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"go.temporal.io/sdk/client"
 
@@ -36,11 +38,27 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	cfg := config.Load()
 
+	// WP-9 integrator exception (pre-approved, docs/wps/wp-7-notes.md §"Проводка
+	// для интегратора"): one PostgresRegistry shared by the approval queue and
+	// the read-side registry, so the worker's RequestApproval is decidable here.
+	var reg registry.Registry = registry.NewMem()
+	if cfg.DatabaseURL != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		pg, err := registry.NewPostgres(ctx, cfg.DatabaseURL)
+		if err != nil {
+			log.Error("postgres registry unavailable", "err", err)
+			os.Exit(1)
+		}
+		defer pg.Close()
+		reg = pg
+	}
+
 	a := &app{
 		cfg:      cfg,
 		log:      log,
-		queue:    approval.NewRegistryQueue(registry.NewMem()), // WP-7: queue over registry (integrator: pass the same PostgresRegistry — wp-7-notes)
-		registry: registry.NewMem(),                            // WP-1 -> PostgresRegistry
+		queue:    approval.NewRegistryQueue(reg), // WP-7: queue over the shared registry
+		registry: reg,                            // WP-1: PostgresRegistry when DATABASE_URL is set
 		report:   report.StubBuilder{},
 	}
 	c, err := client.Dial(client.Options{HostPort: cfg.TemporalAddress, Namespace: cfg.TemporalNS})
