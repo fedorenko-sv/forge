@@ -1,0 +1,116 @@
+/* Forge landing scaffold — minimal clean CSS, no frameworks, no build step. */
+:root {
+  --color-bg: #ffffff;
+  --color-text: #1c2333;
+  --color-muted: #5b6478;
+  --color-accent: #2f6fed;
+  --color-accent-dark: #1f56c4;
+  --color-surface: #f5f7fb;
+  --color-error: #c62828;
+  --color-success: #1e7e34;
+  --radius: 10px;
+  --maxw: 960px;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--color-text);
+  background: var(--color-bg);
+  line-height: 1.55;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 16px 20px;
+}
+
+.brand {
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.nav { display: flex; gap: 20px; }
+.nav a { color: var(--color-muted); text-decoration: none; }
+.nav a:hover { color: var(--color-accent); }
+
+section {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 56px 20px;
+}
+
+.hero { text-align: center; padding-top: 88px; }
+.hero-title { font-size: 2.4rem; margin: 0 0 12px; }
+.hero-subtitle { color: var(--color-muted); font-size: 1.15rem; max-width: 620px; margin: 0 auto 28px; }
+
+.section-title { font-size: 1.6rem; margin: 0 0 20px; }
+
+.btn {
+  display: inline-block;
+  padding: 12px 26px;
+  border: 0;
+  border-radius: var(--radius);
+  font-size: 1rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn-primary { background: var(--color-accent); color: #fff; }
+.btn-primary:hover { background: var(--color-accent-dark); }
+
+.features { background: var(--color-surface); max-width: none; }
+.features > * { max-width: var(--maxw); margin-left: auto; margin-right: auto; }
+.feature-list {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 20px;
+  padding: 0;
+  margin: 0;
+}
+.feature {
+  background: var(--color-bg);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+.feature h3 { margin-top: 0; }
+.feature p { color: var(--color-muted); }
+
+.contact-form {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  max-width: 480px;
+}
+.contact-form label { font-weight: 600; margin-top: 8px; }
+.contact-form input,
+.contact-form textarea {
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid #cfd6e4;
+  border-radius: var(--radius);
+}
+.contact-form input:focus,
+.contact-form textarea:focus { outline: 2px solid var(--color-accent); border-color: transparent; }
+.contact-form .btn { justify-self: start; margin-top: 12px; }
+
+.form-error { color: var(--color-error); }
+.form-success { color: var(--color-success); }
+
+.site-footer {
+  border-top: 1px solid #e4e8f1;
+  color: var(--color-muted);
+  text-align: center;
+  padding: 24px 20px;
+  font-size: 0.9rem;
+}
