@@ -17,6 +17,9 @@ services:
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # WP-1: creates the application database `forge` on first init of a
+      # fresh volume (registry schema itself comes from internal/registry).
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/10-create-forge-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${FORGE_PG_USER:-temporal}"]
       interval: 5s
