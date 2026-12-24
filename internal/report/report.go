@@ -99,10 +99,12 @@ func NewTemporalBuilder(c HistoryClient, log *slog.Logger) *TemporalBuilder {
 	return &TemporalBuilder{c: c, log: log}
 }
 
-// Build implements Builder: full history of the execution (CLOSE_EVENT filter
-// returns the entire history including the terminal event, no long poll).
+// Build implements Builder: full history of the execution. NOTE: this
+// Temporal build returns only the terminal event under the CLOSE_EVENT
+// filter, so request ALL_EVENT (verified live against the compose server;
+// the workflow history stays small by contract — B1 payload budgets).
 func (b *TemporalBuilder) Build(ctx context.Context, runID string) (*Report, error) {
-	it := b.c.GetWorkflowHistory(ctx, runID, "", false, enumspb.HISTORY_EVENT_FILTER_TYPE_CLOSE_EVENT)
+	it := b.c.GetWorkflowHistory(ctx, runID, "", false, enumspb.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT)
 	var events []*historypb.HistoryEvent
 	for it.HasNext() {
 		ev, err := it.Next()
