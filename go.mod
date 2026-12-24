@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/go-rod/rod v0.116.2
+	github.com/go-telegram/bot v1.32.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/prometheus/client_golang v1.25.0
