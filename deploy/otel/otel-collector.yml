@@ -1,0 +1,24 @@
+# Minimal OTLP collector: accept gRPC/HTTP, print spans to stdout.
+# Debug surface for stage-span tracing (design comp. 6). Swap `debug` for a
+# jaeger/tempo exporter when the demo needs a UI.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+
+exporters:
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

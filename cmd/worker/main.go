@@ -17,6 +17,7 @@ import (
 	"github.com/fedorenko-sv/forge/internal/config"
 	"github.com/fedorenko-sv/forge/internal/metrics"
 	"github.com/fedorenko-sv/forge/internal/orchestrator"
+	"github.com/fedorenko-sv/forge/internal/tracing"
 )
 
 func main() {
@@ -34,6 +35,10 @@ func main() {
 	defer c.Close()
 
 	w := tw.New(c, cfg.TaskQueue, tw.Options{})
+	// WP-8 exception: interceptors returned by tracing.Setup (OTel stage spans)
+	// must be passed into tw.Options. Noop while OTEL_EXPORTER_OTLP_ENDPOINT
+	// is unset; panics with a WP-8 marker when it is set but not yet wired.
+	_, _ = tracing.Setup(log)
 	w.RegisterWorkflow(orchestrator.ForgePipeline)
 	w.RegisterActivity(activities.New(activities.Deps{Cfg: cfg}, log))
 
