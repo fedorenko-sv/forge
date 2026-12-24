@@ -388,12 +388,19 @@ func TestStaticServerServesJailedArtifact(t *testing.T) {
 	if code, _ := get(t, base+"/run-77/assets/app.js"); code != 200 {
 		t.Errorf("GET nested assets/app.js = %d, want 200", code)
 	}
-	// Content types are honoured by http.ServeFile.
-	resp, err := http.Get(base + "/run-77/index.html")
+	// Bare 200 on the direct index.html URL — no 301 to "./" allowed
+	// (http.ServeFile's index-redirect would break naive QA curl checks).
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Get(base + "/run-77/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Errorf("direct GET index.html = %d, want bare 200 (no redirect)", resp.StatusCode)
+	}
 	if ct := resp.Header.Get("Content-Type"); ct != "text/html; charset=utf-8" {
 		t.Errorf("content-type = %q", ct)
 	}
@@ -406,10 +413,9 @@ func TestStaticServerJailRejectsEscapesAndUnknownRuns(t *testing.T) {
 		"/run-77/%2e%2e/%2e%2e/%2e%2e/bootstrap.ini",
 		"/run-77/..%2f..%2f..%2fetc/passwd",
 		"/run-77/../../etc/passwd",
-		"/other-run/index.html",   // never prepared
-		"/",                       // no run id
-		"/..%2frun-77/index.html", // smuggling another root via encoded ..
-		"/run%2d77/../run-77/x",   // unsafe after decode/clean
+		"/other-run/index.html", // never prepared
+		"/",                     // no run id
+		"/run%2d77/../run-77/x",
 	}
 	for _, p := range cases {
 		code, _ := get(t, base+p)

@@ -114,20 +114,36 @@ func (s *StaticServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.serveFile(w, r, target)
+}
+
+// serveFile streams a jailed regular file. It deliberately avoids
+// http.ServeFile: ServeFile 301-redirects any request whose last segment is
+// literally "index.html", and the DoD requires a bare 200 on
+// /<run_id>/index.html (QA tooling and curl checks must not rely on
+// redirect-following). ServeContent keeps Range + sniffing semantics.
+func (s *StaticServer) serveFile(w http.ResponseWriter, r *http.Request, target string) {
 	info, err := os.Stat(target)
-	if err != nil || info.IsDir() {
-		if err == nil && info.IsDir() { // subdirectory: serve its index.html
-			if sub, serr := s.jailedPath(runID, path.Join(rel, "index.html")); serr == nil {
-				if sinfo, serr := os.Stat(sub); serr == nil && !sinfo.IsDir() {
-					http.ServeFile(w, r, sub)
-					return
-				}
-			}
-		}
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	http.ServeFile(w, r, target)
+	if info.IsDir() { // subdirectory: serve its index.html, else 404
+		sub := filepath.Join(target, "index.html")
+		sinfo, serr := os.Stat(sub)
+		if serr != nil || sinfo.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		target, info = sub, sinfo
+	}
+	f, err := os.Open(target)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	http.ServeContent(w, r, filepath.Base(target), info.ModTime(), f)
 }
 
 // splitRunPath decodes and cleans the request path, then splits it into the

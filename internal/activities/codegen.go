@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"go.temporal.io/sdk/activity"
 
@@ -135,7 +136,15 @@ func (f *Forge) sandboxWorkspace() (*sandbox.Workspace, error) {
 // otherwise the real Docker+Codex runner configured from cfg.LLM*.
 func (f *Forge) codegenRunner() sandbox.Runner {
 	if os.Getenv("FORGE_CODEGEN_FAKE") == "1" {
-		return sandbox.NewFakeRunner()
+		r := sandbox.NewFakeRunner()
+		// FORGE_CODEGEN_FAKE_DELAY stretches the fake run so demos can kill
+		// the worker mid-codegen (B2 kill-demo, used by WP-9 e2e).
+		if v := os.Getenv("FORGE_CODEGEN_FAKE_DELAY"); v != "" {
+			if d, err := time.ParseDuration(v); err == nil && d > 0 {
+				r.Delay = d
+			}
+		}
+		return r
 	}
 	return sandbox.NewCodexRunner(sandbox.CodexConfigFromEnv(
 		f.deps.Cfg.LLMBaseURL, f.deps.Cfg.LLMModel, f.deps.Cfg.LLMAPIKey))
