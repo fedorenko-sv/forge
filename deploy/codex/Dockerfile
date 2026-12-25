@@ -1,9 +1,10 @@
 # Forge codegen image: headless Codex CLI + curated stock assets, offline-ready.
 # Build context = deploy/codex/ :
 #   docker build -t forge/codex:latest .
-# Inputs not in git: vendor/codex (linux-musl binary from the Codex GitHub
-# release). assets/ are curated Unsplash photos baked into the image so the
-# sandbox needs no internet to produce rich pages.
+# Inputs not in git: vendor/codex (linux-musl binary, PINNED to rust-v0.80.0 —
+# newer Codex dropped wire_api="chat", which the MOST gateway needs; its
+# /v1/responses is not offered). assets/ are curated Unsplash photos baked
+# into the image so the sandbox needs no internet to produce rich pages.
 FROM debian:bookworm-slim
 
 RUN apt-get update \
