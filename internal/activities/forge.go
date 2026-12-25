@@ -12,6 +12,7 @@ package activities
 
 import (
 	"log/slog"
+	"os"
 	"path/filepath"
 
 	"github.com/fedorenko-sv/forge/internal/approval"
@@ -50,7 +51,16 @@ func New(deps Deps, log *slog.Logger) *Forge {
 		deps.Queue = approval.NewMem()
 	}
 	if deps.Chat == nil {
-		deps.Chat = llm.NewStageMock()
+		// Wiring policy (opt-in, so unit tests never dial out): set
+		// FORGE_LLM=openai plus LLM_BASE_URL/LLM_API_KEY to talk to a real
+		// OpenAI-compatible gateway (MOST in prod, cmd/mockllm offline).
+		// Otherwise keep the in-process stage mock so bare `go run` demos
+		// need no services at all.
+		if os.Getenv("FORGE_LLM") == "openai" && os.Getenv("LLM_BASE_URL") != "" {
+			deps.Chat = &llm.OpenAIChat{BaseURL: os.Getenv("LLM_BASE_URL"), APIKey: os.Getenv("LLM_API_KEY")}
+		} else {
+			deps.Chat = llm.NewStageMock()
+		}
 	}
 	if log == nil {
 		log = slog.Default()
