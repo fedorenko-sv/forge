@@ -329,6 +329,11 @@ func codexConfigTOML(cfg CodexConfig) string {
 	}
 	b.WriteString("env_key = \"OPENAI_API_KEY\"\n")
 	b.WriteString("wire_api = \"chat\"\n")
+	// MOST reasoning model defaults to medium effort which burns the token
+	// budget before tool calls land; keep it low and give a generous
+	// response cap so full-file writes fit in one turn.
+	b.WriteString("model_reasoning_effort = \"low\"\n")
+	b.WriteString("model_max_output_tokens = 24000\n")
 	// MOST-gateway WAF returns 403 for non-browser User-Agents; Codex CLI
 	// cannot set a custom UA itself, so inject it via provider headers.
 	b.WriteString("\n[model_providers.forge.http_headers]\n")
