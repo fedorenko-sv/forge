@@ -65,6 +65,8 @@ func (o *OpenAIChat) Chat(ctx context.Context, req Request) (Response, error) {
 		return Response{}, fmt.Errorf("llm.OpenAIChat: build request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	// MOST gateway WAF returns 403 for requests without a browser User-Agent.
+	httpReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	if o.APIKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+o.APIKey)
 	}
@@ -83,9 +85,14 @@ func (o *OpenAIChat) Chat(ctx context.Context, req Request) (Response, error) {
 		return Response{}, fmt.Errorf("llm.OpenAIChat: read response body: %w", err)
 	}
 
-	if httpResp.StatusCode >= 400 && httpResp.StatusCode < 500 {
+	if httpResp.StatusCode >= 400 && httpResp.StatusCode < 500 &&
+		httpResp.StatusCode != http.StatusTooManyRequests &&
+		httpResp.StatusCode != http.StatusRequestTimeout {
 		// Permanent reject (bad key, bad model, bad request shape): retrying
-		// the same bytes will not help. Message must not contain the key.
+		// the same bytes will not help. 429/408 are excluded — the org-level
+		// concurrency limit on MOST answers 429 with Retry-After and the same
+		// bytes usually succeed later, so Temporal retries them.
+		// Message must not contain the key.
 		return Response{}, temporal.NewNonRetryableApplicationError(
 			fmt.Sprintf("llm.OpenAIChat: HTTP %d from %s: %s",
 				httpResp.StatusCode, httpResp.Request.URL.Path, truncate(sanitizeBody(raw), 500)),
