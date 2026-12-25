@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Forge — агентный цех на Go + Temporal</title>
+<meta name="description" content="LLM-конвейер: бриф → ТЗ → код → браузерный QA → подпись человеком. Durable state, независимая проверка, стоимость на прогон.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --iron:#151a21;          /* холодное железо */
+  --iron-2:#1b212b;
+  --iron-3:#222a36;
+  --quench:#5d8aa8;        /* синь закалки */
+  --ember:#e8702a;         /* раскалённый край */
+  --ember-hot:#ffb066;
+  --scale:#a9b4c2;         /* окалина */
+  --paper:#e8e4dc;
+  --ok:#7fb069;
+  --line:rgba(169,180,194,.16);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--iron);color:var(--paper);font:400 16px/1.65 "IBM Plex Sans",system-ui,sans-serif}
+::selection{background:var(--ember);color:#101318}
+a{color:var(--quench);text-decoration:none}
+a:hover{color:var(--ember-hot)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 24px}
+.mono{font-family:"IBM Plex Mono",monospace}
+h1,h2,h3{font-family:"Unbounded",sans-serif;font-weight:500;letter-spacing:-.01em}
+h2{font-size:clamp(24px,3.4vw,34px);margin-bottom:14px}
+h3{font-size:17px;font-weight:500}
+.eyebrow{font:500 12px/1 "IBM Plex Mono",monospace;color:var(--scale);letter-spacing:.14em;margin-bottom:18px}
+section{padding:88px 0;border-top:1px solid var(--line)}
+.lead{color:var(--scale);font-size:18px;max-width:64ch}
+
+/* ---------- HERO: горн ---------- */
+header{min-height:92vh;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden;background:
+ radial-gradient(120% 90% at 50% 115%, rgba(232,112,42,.16), transparent 55%),
+ radial-gradient(80% 60% at 85% -10%, rgba(93,138,168,.12), transparent 60%), var(--iron)}
+header .wrap{padding-top:96px;padding-bottom:48px}
+.badge{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:6px 14px;font:500 12px/1 "IBM Plex Mono";color:var(--scale);margin-bottom:28px}
+.badge b{color:var(--ember);font-weight:500}
+h1{font-size:clamp(30px,5.4vw,58px);line-height:1.12;max-width:16ch}
+h1 .hot{color:var(--ember)}
+.sub{margin-top:22px;font-size:19px;color:var(--scale);max-width:56ch}
+.cta{margin-top:34px;display:flex;gap:14px;flex-wrap:wrap}
+.btn{display:inline-block;padding:13px 22px;border-radius:8px;font-weight:600;font-size:15px}
+.btn-hot{background:var(--ember);color:#14100c}
+.btn-hot:hover{background:var(--ember-hot);color:#14100c}
+.btn-line{border:1px solid var(--line);color:var(--paper)}
+.btn-line:hover{border-color:var(--quench);color:var(--quench)}
+
+/* конвейер-горн */
+.pipe{margin-top:56px;border:1px solid var(--line);border-radius:12px;background:var(--iron-2);padding:18px 20px;overflow:hidden}
+.pipe .track{display:flex;align-items:center;gap:0;overflow-x:auto;padding-bottom:6px}
+.st{flex:1 0 auto;display:flex;align-items:center;min-width:104px}
+.st .node{display:flex;flex-direction:column;gap:4px;align-items:center;width:100%}
+.st .dot{width:12px;height:12px;border-radius:3px;background:var(--iron-3);border:1px solid var(--line)}
+.st .nm{font:500 11px/1 "IBM Plex Mono";color:var(--scale);white-space:nowrap}
+.st .rail{height:2px;background:var(--iron-3);flex:1;min-width:18px}
+.st.hot .dot{background:var(--ember);border-color:var(--ember);box-shadow:0 0 14px rgba(232,112,42,.8);animation:heat 1.6s ease-in-out infinite}
+.st.hot .nm{color:var(--ember-hot)}
+@keyframes heat{50%{box-shadow:0 0 24px rgba(232,112,42,1)}}
+.pipe .spark{position:absolute;top:0;bottom:0;width:120px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,176,102,.08),transparent)}
+.hero-shot{margin-top:18px;border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative}
+.hero-shot img{display:block;width:100%;opacity:.92}
+.hero-shot figcaption{position:absolute;left:12px;bottom:10px;font:500 11px/1 "IBM Plex Mono";background:rgba(16,19,24,.82);border:1px solid var(--line);padding:6px 10px;border-radius:6px;color:var(--scale)}
+
+/* ---------- конвейер ---------- */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:36px}
+.step{background:var(--iron-2);padding:22px 20px;position:relative}
+.step b{position:absolute;top:16px;right:18px;font:500 11px/1 "IBM Plex Mono";color:var(--iron-3)}
+.step.on b{color:var(--ember)}
+.step h3{margin-bottom:8px;font-family:"IBM Plex Sans";font-weight:600;font-size:15px}
+.step p{font-size:13.5px;color:var(--scale)}
+.step .tag{display:inline-block;margin-top:12px;font:500 10.5px/1 "IBM Plex Mono";color:var(--quench);border:1px solid rgba(93,138,168,.35);padding:4px 8px;border-radius:4px}
+.loop{margin-top:26px;border-left:3px solid var(--ember);padding:14px 18px;background:var(--iron-2);border-radius:0 10px 10px 0;max-width:760px}
+.loop code{font-family:"IBM Plex Mono";font-size:13px;color:var(--ember-hot)}
+.loop p{font-size:14px;color:var(--scale);margin-top:6px}
+
+/* ---------- надёжность ---------- */
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:36px}
+.m{border:1px solid var(--line);border-radius:12px;padding:22px;background:linear-gradient(180deg,var(--iron-2),var(--iron))}
+.m .v{font-family:"Unbounded";font-size:clamp(26px,3vw,36px);color:var(--ember)}
+.m .v small{font-size:.5em;color:var(--scale)}
+.m .k{margin-top:8px;font-size:13.5px;color:var(--scale)}
+.diff{margin-top:44px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.diff table{width:100%;border-collapse:collapse;font-size:14.5px}
+.diff th{font:500 12px/1 "IBM Plex Mono";color:var(--scale);text-align:left;padding:14px 18px;background:var(--iron-2);border-bottom:1px solid var(--line)}
+.diff td{padding:14px 18px;border-bottom:1px solid var(--line);vertical-align:top}
+.diff tr:last-child td{border-bottom:0}
+.diff td:first-child{color:var(--scale);width:22%}
+.diff td:nth-child(2){width:33%}
+.diff td:last-child{color:var(--paper)}
+.diff .y{color:var(--ok)}
+
+/* ---------- случай ---------- */
+.case{margin-top:36px;display:grid;grid-template-columns:1.15fr .85fr;gap:26px;align-items:start}
+.frame{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--iron-2)}
+.frame .bar{display:flex;align-items:center;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.frame .bar i{width:9px;height:9px;border-radius:50%;background:var(--iron-3)}
+.frame .bar i:first-child{background:#b0503c}.frame .bar i:nth-child(2){background:#b08a3c}.frame .bar i:nth-child(3){background:#5f8a52}
+.frame .bar span{margin-left:8px;font:500 11px/1 "IBM Plex Mono";color:var(--scale)}
+.frame .shot{max-height:560px;overflow-y:auto}
+.frame .shot img{display:block;width:100%}
+.case ul{list-style:none;display:grid;gap:12px}
+.case li{border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:14px;background:var(--iron-2)}
+.case li b{display:block;font-family:"IBM Plex Mono";font-size:11px;font-weight:500;color:var(--quench);margin-bottom:6px;letter-spacing:.08em}
+.verdict{border-left:3px solid var(--ok);padding:14px 18px;background:var(--iron-2);border-radius:0 10px 10px 0;font-size:14.5px;margin-top:26px;max-width:860px}
+.verdict .who{font:500 11px/1 "IBM Plex Mono";color:var(--scale);margin-top:10px}
+.shots2{display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:26px}
+.shots2 .shot{max-height:420px}
+
+/* ---------- стоимость ---------- */
+.formula{margin-top:36px;border:1px solid var(--line);border-radius:12px;background:var(--iron-2);padding:28px;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between}
+.formula .f{font:500 clamp(17px,2.4vw,24px)/1.4 "IBM Plex Mono"}
+.formula .f .op{color:var(--ember)}
+.formula .f .var{color:var(--quench)}
+.formula .note{font-size:13px;color:var(--scale);max-width:44ch}
+.knobs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+.knob{border:1px solid var(--line);border-radius:10px;padding:16px;font-size:13.5px;color:var(--scale)}
+.knob code{display:block;font-family:"IBM Plex Mono";color:var(--ember-hot);font-size:12.5px;margin-bottom:6px}
+
+/* ---------- стек ---------- */
+.stack{display:flex;flex-wrap:wrap;gap:10px;margin-top:30px}
+.chip{border:1px solid var(--line);border-radius:99px;padding:8px 16px;font:500 13px/1 "IBM Plex Mono";color:var(--scale)}
+.chip:hover{border-color:var(--ember);color:var(--ember-hot)}
+footer{border-top:1px solid var(--line);padding:40px 0 60px;font-size:13.5px;color:var(--scale)}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+@media (max-width:860px){
+ .steps,.metrics{grid-template-columns:repeat(2,1fr)}
+ .case{grid-template-columns:1fr}
+ .knobs{grid-template-columns:1fr}
+ .shots2{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){.st.hot .dot{animation:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="badge"><b>Go</b> · Temporal · Codex CLI · go-rod · Docker · ~17 100 строк</div>
+    <h1>Forge: LLM-агент как <span class="hot">производственная линия</span>, а не чат</h1>
+    <p class="sub">Бриф задачи превращается в проверенный результат: скоринг → ТЗ → код через кодинг-агента в песочнице → браузерный QA → подпись человеком. Состояние живёт в Temporal, вердикт проверяет код, стоимость считается по факту.</p>
+    <div class="cta">
+      <a class="btn btn-hot" href="#case">Смотреть реальный прогон</a>
+      <a class="btn btn-line" href="#how">Как устроен конвейер</a>
+      <a class="btn btn-line" href="https://github.com/fedorenko-sv" rel="noopener">GitHub</a>
+    </div>
+    <figure class="hero-shot">
+      <img src="assets/hero.jpg" alt="Сгенерированный конвейером лендинг кофейни «Пар»" loading="eager">
+      <figcaption>forge-run-c8bea6569688 · страница сгенерирована конвейером от брифа до QA · нажмите «Смотреть реальный прогон»</figcaption>
+    </figure>
+    <div class="pipe" aria-hidden="true">
+      <div class="track" id="track">
+        <div class="st"><div class="node"><span class="dot"></span><span class="nm">score</span></div></div><div class="rail"></div>
+        <div class="st"><div class="node"><span class="dot"></span><span class="nm">plan</span></div></div><div class="rail"></div>
+        <div class="st"><div class="node"><span class="dot"></span><span class="nm">spec</span></div></div><div class="rail"></div>
+        <div class="st"><div class="node"><span class="dot"></span><span class="nm">codegen</span></div></div><div class="rail"></div>
+        <div class="st"><div class="node"><span class="dot"></span><span class="nm">deploy</span></div></div><div class="rail"></div>
+        <div class="st"><div class="node"><span class="dot"></span><span class="nm">browser_qa</span></div></div><div class="rail"></div>
+        <div class="st"><div class="node"><span class="dot"></span><span class="nm">approval</span></div></div><div class="rail"></div>
+        <div class="st"><div class="node"><span class="dot"></span><span class="nm">report</span></div></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="how">
+  <div class="wrap">
+    <p class="eyebrow">КОНВЕЙЕР</p>
+    <h2>Восемь стадий, у каждой — свой контракт и свои границы</h2>
+    <p class="lead">Кодинг-агент — исполнитель одного шага, не система. Вокруг — завод: внешняя память состояния, независимый проверяющий и человек в очереди на подпись.</p>
+    <div class="steps">
+      <div class="step"><b>1</b><h3>Score</h3><p>LLM оценивает выполнимость брифа. Оценка ниже 0.4 — задача отсекается до того, как сожжёт бюджет.</p><span class="tag">JSON-контракт</span></div>
+      <div class="step"><b>2</b><h3>Plan</h3><p>Декомпозиция на этапы; отсюда рождаются критерии приёмки — те же, что будет проверять QA.</p><span class="tag">критерии QA</span></div>
+      <div class="step"><b>3</b><h3>Spec</h3><p>ТЗ с секциями. Замечание человека с подписи входит обратно сюда — фидбэк меняет ТЗ, а не только код.</p><span class="tag">feedback loop</span></div>
+      <div class="step"><b>4</b><h3>Codegen</h3><p>Codex CLI в docker-песочнице: non-root, сеть только к LLM-шлюзу, дизайн-доктрина в промпте, стоки — файлами в образе.</p><span class="tag">sandbox</span></div>
+      <div class="step"><b>5</b><h3>Deploy</h3><p>Артефакт раздаётся статикой на изолированный URL прогона.</p><span class="tag">per-run URL</span></div>
+      <div class="step"><b>6</b><h3>BrowserQA</h3><p>CDP-хром кликает, консоль слушается, скриншоты уходят vision-судье. PASS только если каждый критерий подтверждён кодом.</p><span class="tag">verdict=код</span></div>
+      <div class="step"><b>7</b><h3>Approval</h3><p>Карточка в Telegram: фото результата, вердикт «QA: N/N», рубли. Принять или «Переделать» с замечанием.</p><span class="tag">web + TG</span></div>
+      <div class="step"><b>8</b><h3>Report</h3><p>Метрики по стадиям, токены из usage провайдера, стоимость прогона, скриншоты.</p><span class="tag">₽ + латентность</span></div>
+    </div>
+    <div class="loop">
+      <code>QA failed: c2: #form-success visible but empty after submit → regenerate</code>
+      <p>Провал проверки — не остановка, а данные: конкретика из браузера возвращается кодогенератору как фидбэк, и раунд повторяется сам. Так поймана пустая форма успеха на реальном прогоне.</p>
+    </div>
+  </div>
+</section>
+
+<section id="trust">
+  <div class="wrap">
+    <p class="eyebrow">НАДЁЖНОСТЬ И ЦЕНЫ</p>
+    <h2>Цифры с живых прогонов, не обещания</h2>
+    <div class="metrics">
+      <div class="m"><div class="v">41<small> с</small></div><div class="k">восстановление после убийства воркера посреди codegen (контракт ≤45 с, 4 воспроизведения)</div></div>
+      <div class="m"><div class="v">97<small> с</small></div><div class="k">полный e2e-набор: approve, reject→раунд-2, kill-demo</div></div>
+      <div class="m"><div class="v">17</div><div class="k">тестовых пакетов Go зелёные; CI на каждую ветку</div></div>
+      <div class="m"><div class="v">usage</div><div class="k">токены из ответа шлюза, не оценка по символам: Estimated=false</div></div>
+    </div>
+    <div class="diff">
+      <table>
+        <tr><th></th><th>кодинг-харнес (Codex/Claude Code)</th><th>Forge</th></tr>
+        <tr><td>Состояние</td><td>контекст сессии, умирает с процессом</td><td class="y">event history Temporal: переживает kill -9 и перезапуск с места аварии</td></tr>
+        <tr><td>Полномочия</td><td>агент сам решает, что делать</td><td class="y">шаг = activity: свой таймаут, ретраи, контракт вывода, non-root-песочница</td></tr>
+        <tr><td>Проверка</td><td>«модель сказала, что готово»</td><td class="y">браузерный QA, вердикт подтверждается кодом по каждому критерию</td></tr>
+        <tr><td>Человек</td><td>вне цикла</td><td class="y">очередь подписи с фото, ₽ и кнопкой «Переделать» — фидбэк в ТЗ</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="case">
+  <div class="wrap">
+    <p class="eyebrow">РЕАЛЬНЫЙ ПРОГОН</p>
+    <h2>«Зерно и Пар» — от брифа до подписи в Telegram</h2>
+    <p class="lead">Бриф: лендинг пекарно-кофейной мастерской. Модель — государственная (LLM-шлюз «Мост»), код — Codex CLI в контейнере, фото — реальные стоки из образа, не выдуманные URL.</p>
+    <div class="case">
+      <figure class="frame">
+        <div class="bar"><i></i><i></i><i></i><span class="mono">crl-ws-25:8095/forge-run-c8bea6569688</span></div>
+        <div class="shot"><img src="assets/00_landing_full.jpg" alt="Полная страница сгенерированного лендинга" loading="lazy"></div>
+      </figure>
+      <ul>
+        <li><b>BRIFE</b>«Лендинг пекарни «Зерно и Пар»: мастерская, обжарка, зал на 18 мест; Tone — крафт, не глянец; обязательна форма брони».</li>
+        <li><b>DESIGN-ДОКТРИНА</b>План палитры/шрифтов/hero обязателен до кода. Анти-клише запрещены, контраст WCAG AA, качество до 375 px. Результат: «тёмный кофе + крем + терракота», пунктирные лидеры в меню, живой статус «сейчас в заварке».</li>
+        <li><b>QA-РАУНД</b>Первая генерация провалила проверку формы (<i>#form-success пустой после submit</i>) — конвейер сам перегенерировал код. После подписи пришло замечание человека — «больше эффектов и анимаций» — и пошёл раунд 2 с правкой ТЗ.</li>
+        <li><b>ПОДПИСЬ</b>Карточка в Telegram: фото первого экрана, вердикт «QA: 2/2 ✓», стоимость. Решение «Переделать» с текстом замечания — прямо с телефона.</li>
+      </ul>
+    </div>
+    <div class="shots2">
+      <figure class="frame"><div class="bar"><i></i><i></i><i></i><span class="mono">criteria c1 · render</span></div><div class="shot"><img src="assets/01_render_c1.jpg" alt="Проверка критерия рендера" loading="lazy"></div></figure>
+      <figure class="frame"><div class="bar"><i></i><i></i><i></i><span class="mono">criteria c2 · form submitted</span></div><div class="shot"><img src="assets/02_form_c2_submitted.jpg" alt="Форма брони после отправки" loading="lazy"></div></figure>
+    </div>
+    <div class="verdict">
+      «Фото живые, палитра и типографика осознанные, hero цепляет, копирайт с интонацией — работа выше среднего, <b>в портфолио</b>».
+      <div class="who">— независимая арт-директор-рецензия (vision-модель, не самоотчёт системы)</div>
+    </div>
+  </div>
+</section>
+
+<section id="cost">
+  <div class="wrap">
+    <p class="eyebrow">ПРОЗРАЧНАЯ СТОИМОСТЬ</p>
+    <h2>Каждый прогон знает свою цену</h2>
+    <div class="formula">
+      <div class="f">₽ <span class="op">=</span> <span class="var">PRICE_PER_1K</span> <span class="op">×</span> (<span class="var">prompt_tokens</span> <span class="op">+</span> <span class="var">completion_tokens</span>) <span class="op">/</span> 1000</div>
+      <div class="note">Токены — фактические из <span class="mono">usage</span> шлюза. Тариф — конфигурируемый: под реальный биллинг меняете одну переменную, код не трогают. Типовой лендинг-прогон: 3–4 тыс. токенов.</div>
+    </div>
+    <div class="knobs">
+      <div class="knob"><code>FORGE_PRICE_RUBLES_PER_1K</code>тариф за 1000 токенов; демо-заглушка отделена от реального биллинга явной настройкой</div>
+      <div class="knob"><code>forge_llm_tokens_total{stage}</code>Prometheus: токены и длительность по каждой из 8 стадий — видно, на что уходят деньги</div>
+      <div class="knob"><code>OTel -tags otlp</code>трейс = прогон, спан = стадия; в Jaeger видно байт-в-байт где встало</div>
+    </div>
+  </div>
+</section>
+
+<section id="stack">
+  <div class="wrap">
+    <p class="eyebrow">ТЕХНОЛОГИИ</p>
+    <h2>Стек, который ставят в производство</h2>
+    <div class="stack">
+      <span class="chip">Go 1.27</span><span class="chip">Temporal (durable state)</span><span class="chip">Codex CLI в Docker</span>
+      <span class="chip">go-rod / CDP</span><span class="chip">Postgres</span><span class="chip">Prometheus + OTel</span>
+      <span class="chip">Telegram Bot API</span><span class="chip">OpenAI-совместимый шлюз «Мост»</span><span class="chip">GitHub Actions</span>
+    </div>
+    <div class="formula" style="margin-top:36px">
+      <div class="f">docker compose up <span class="op">&&</span> scripts/e2e_up.sh</div>
+      <div class="note">Демо-контур поднимается без единого ключа (встроенный mock-шлюз). Боевой — две переменные окружения. Ровно этот сценарий лежит в README.</div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Forge · Сергей Федоренко · fedorenko3d@yandex.ru</span>
+    <span class="mono">brief → ТЗ → code → QA → подпись</span>
+  </div>
+</footer>
+
+<script>
+// искра бежит по конвейеру: одно orchestrated-движение, остальное — покой
+const stages=[...document.querySelectorAll('.st')];
+let i=-1, dir=1;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(!reduce){ setInterval(()=>{
+  stages[i]?.classList.remove('hot');
+  i+=dir;
+  if(i>=stages.length){dir=-1;i=stages.length-1}
+  if(i<0){dir=1;i=0}
+  stages[i]?.classList.add('hot');
+},420);}
+</script>
+</body>
+</html>
