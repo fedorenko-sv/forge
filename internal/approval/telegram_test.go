@@ -2,23 +2,52 @@ package approval
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 
+	"github.com/fedorenko-sv/forge/internal/domain"
 	"github.com/fedorenko-sv/forge/internal/registry"
 )
 
 // ---- fake transport -------------------------------------------------------
 
 type fakeNotifier struct {
-	sent    []string   // SendMessage texts
-	sentTo  []int64    // chat ids of sends
-	edits   []string   // EditMessageText texts
-	answers []string   // AnswerCallbackQuery alert texts
-	buttons [][]string // inline button callback_data rows per send
+	sent     []string   // SendMessage texts
+	sentTo   []int64    // chat ids of sends
+	edits    []string   // EditMessageText texts
+	answers  []string   // AnswerCallbackQuery alert texts
+	buttons  [][]string // inline button callback_data rows per send
+	photos   []string   // sendPhoto filenames
+	captions []string   // sendPhoto captions
+}
+
+func (f *fakeNotifier) SendPhoto(_ context.Context, p *bot.SendPhotoParams) (*models.Message, error) {
+	if up, ok := p.Photo.(*models.InputFileUpload); ok && up != nil {
+		f.photos = append(f.photos, up.Filename)
+	} else {
+		f.photos = append(f.photos, "")
+	}
+	f.captions = append(f.captions, p.Caption)
+	f.sent = append(f.sent, p.Caption)
+	if c, ok := p.ChatID.(int64); ok {
+		f.sentTo = append(f.sentTo, c)
+	}
+	if m, ok := p.ReplyMarkup.(*models.InlineKeyboardMarkup); ok {
+		var row []string
+		for _, r := range m.InlineKeyboard {
+			for _, b := range r {
+				row = append(row, b.CallbackData)
+			}
+		}
+		f.buttons = append(f.buttons, row)
+	} else {
+		f.buttons = append(f.buttons, nil)
+	}
+	return &models.Message{ID: 500 + len(f.photos)}, nil
 }
 
 func (f *fakeNotifier) SendMessage(_ context.Context, p *bot.SendMessageParams) (*models.Message, error) {
@@ -102,7 +131,7 @@ func newTestFlow(t *testing.T) (*TelegramFlow, *fakeNotifier, *mockSender, strin
 	}
 	s := &mockSender{}
 	api := &fakeNotifier{}
-	flow := NewTelegramFlow(NewService(q, s, discardLogger()), api, []int64{opChat}, discardLogger())
+	flow := NewTelegramFlow(NewService(q, s, discardLogger()), api, []int64{opChat}, discardLogger(), CardOpts{})
 	return flow, api, s, id
 }
 
@@ -274,5 +303,86 @@ func TestParseAllowedChatIDs(t *testing.T) {
 	}
 	if ids, err := ParseAllowedChatIDs(""); err != nil || ids != nil {
 		t.Fatalf("empty: %v %v", ids, err)
+	}
+}
+
+// ---- WP-10: photo cards -------------------------------------------------------
+
+// TestAnnounceSendsPhotoWithCaption: when the QA screenshot exists under
+// <WorkspaceRoot>/<run_id>/, the card goes out as sendPhoto with the card
+// text as caption and the approve/reject buttons attached.
+func TestAnnounceSendsPhotoWithCaption(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	if err := os.MkdirAll(root+"/forge-run-tg/qa", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	png := []byte("\x89PNG\r\n\x1a\n fake-screenshot-for-test")
+	if err := os.WriteFile(root+"/forge-run-tg/qa/00_landing_full.png", png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	q := NewRegistryQueue(registry.NewMem())
+	id, err := q.Enqueue(ctx, domain.ApprovalRequest{
+		RunID: "forge-run-tg", TaskID: "task-tg",
+		BaseURL: "http://host.docker.internal:8095/forge-run-tg/",
+		Brief:   "Тестовый лендинг", Summary: "ok",
+		ScreenshotPath: "qa/00_landing_full.png",
+		QAPassed:       2, QATotal: 2, CostRubles: 1.5, Attempts: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := &fakeNotifier{}
+	flow := NewTelegramFlow(NewService(q, &mockSender{}, discardLogger()), api,
+		[]int64{opChat}, discardLogger(), CardOpts{
+			PublicBaseURL: "http://crl-ws-25:8095/",
+			QueueURL:      "http://crl-ws-25:8091/approvals",
+			WorkspaceRoot: root,
+		})
+
+	it, ok, err := q.Get(ctx, id)
+	if err != nil || !ok {
+		t.Fatalf("queue get: ok=%v err=%v", ok, err)
+	}
+	flow.Announce(ctx, opChat, it)
+
+	if len(api.photos) != 1 || api.photos[0] != "00_landing_full.png" {
+		t.Fatalf("want 1 sendPhoto with the screenshot filename, got %v", api.photos)
+	}
+	if len(api.sent) != 1 {
+		t.Fatalf("photo success must not also send text, sent=%v", api.sent)
+	}
+	cap := api.captions[0]
+	for _, want := range []string{"🛠 Тестовый лендинг", "QA: 2/2 ✓", "💸 1,50 ₽",
+		"👁 Превью: http://crl-ws-25:8095/forge-run-tg/", "📋 Очередь: http://crl-ws-25:8091/approvals"} {
+		if !strings.Contains(cap, want) {
+			t.Errorf("caption missing %q:\n%s", want, cap)
+		}
+	}
+	if len(api.buttons) != 1 || len(api.buttons[0]) != 2 {
+		t.Errorf("photo card must carry both buttons, got %v", api.buttons)
+	}
+}
+
+// Missing screenshot file: plain text card, still with buttons (fallback).
+func TestAnnounceFallsBackToTextWhenScreenshotMissing(t *testing.T) {
+	ctx := context.Background()
+	flow, api, _, id := newTestFlow(t)
+	it, ok, err := flow.svc.Queue.Get(ctx, id)
+	if err != nil || !ok {
+		t.Fatalf("get: ok=%v err=%v", ok, err)
+	}
+	it.Request.ScreenshotPath = "qa/nope.png"
+	flow.Announce(ctx, opChat, it)
+
+	if len(api.photos) != 0 {
+		t.Errorf("no photo expected when file is missing, got %v", api.photos)
+	}
+	if len(api.sent) != 1 || !strings.Contains(api.sent[0], "👁 Превью:") {
+		t.Errorf("text fallback missing card body: %v", api.sent)
+	}
+	if len(api.buttons) != 1 || len(api.buttons[0]) != 2 {
+		t.Errorf("fallback must keep buttons, got %v", api.buttons)
 	}
 }

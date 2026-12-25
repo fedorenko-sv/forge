@@ -150,11 +150,25 @@ func ForgePipeline(ctx workflow.Context, in domain.WorkflowInput) (domain.RunOut
 
 		// ---- approval gate (HITL signal) ----
 		var queueID string
+		qaPassed := 0
+		for _, c := range report.Verdict.Checks {
+			if c.Pass {
+				qaPassed++
+			}
+		}
 		approvalIn := domain.ApprovalRequest{
 			RunID:   runID,
 			TaskID:  in.Task.ID,
 			BaseURL: out.BaseURL,
 			Summary: report.Verdict.Summary,
+			// WP-10 (integration glue): the human card is built from the
+			// queue row, so brief + QA evidence ride along here.
+			Brief:          in.Task.Brief,
+			ScreenshotPath: firstQAScreenshot(report),
+			QAPassed:       qaPassed,
+			QATotal:        len(report.Verdict.Checks),
+			CostRubles:     out.Cost.Rubles,
+			Attempts:       len(out.Stages),
 		}
 		if err := runStage(ctx, &out, textOpts, domain.StageRequestApproval, &queueID, approvalIn); err != nil {
 			return out, fmt.Errorf("stage %s: %w", domain.StageRequestApproval, err)
@@ -188,6 +202,16 @@ func ForgePipeline(ctx workflow.Context, in domain.WorkflowInput) (domain.RunOut
 		logger.Info("rejected, re-entering at spec",
 			"run_id", runID, "round", out.RejectRounds, "feedback", specFeedback)
 	}
+}
+
+// firstQAScreenshot returns the run-relative path of the first QA screenshot
+// (WP-10 photo card evidence), "" when the report carries none. Pure and
+// deterministic — safe inside workflow code.
+func firstQAScreenshot(report domain.QAReport) string {
+	if len(report.Screenshots) == 0 {
+		return ""
+	}
+	return report.Screenshots[0].RelPath
 }
 
 // awaitApprovalDecision blocks for the first approval.decided signal and drains

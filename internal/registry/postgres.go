@@ -296,7 +296,8 @@ func (r *PostgresRegistry) PutRunOutcome(ctx context.Context, o domain.RunOutcom
 // ListPendingApprovals implements Registry: oldest first.
 func (r *PostgresRegistry) ListPendingApprovals(ctx context.Context) ([]domain.ApprovalRequest, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT run_id, task_id, base_url, summary
+		SELECT run_id, task_id, base_url, summary,
+		       brief, screenshot_path, qa_passed, qa_total, cost_rubles, attempts
 		FROM pending_approvals
 		ORDER BY created_at ASC, run_id ASC`)
 	if err != nil {
@@ -306,7 +307,9 @@ func (r *PostgresRegistry) ListPendingApprovals(ctx context.Context) ([]domain.A
 	var out []domain.ApprovalRequest
 	for rows.Next() {
 		var a domain.ApprovalRequest
-		if err := rows.Scan(&a.RunID, &a.TaskID, &a.BaseURL, &a.Summary); err != nil {
+		if err := rows.Scan(&a.RunID, &a.TaskID, &a.BaseURL, &a.Summary,
+			&a.Brief, &a.ScreenshotPath, &a.QAPassed, &a.QATotal,
+			&a.CostRubles, &a.Attempts); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -321,12 +324,20 @@ func (r *PostgresRegistry) ListPendingApprovals(ctx context.Context) ([]domain.A
 // Mirrors Mem.EnqueuePending so WP-7 can target either backend.
 func (r *PostgresRegistry) EnqueuePending(ctx context.Context, a domain.ApprovalRequest) error {
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO pending_approvals (run_id, task_id, base_url, summary)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO pending_approvals (run_id, task_id, base_url, summary,
+		                               brief, screenshot_path, qa_passed, qa_total, cost_rubles, attempts)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (run_id) DO UPDATE SET
-			base_url = EXCLUDED.base_url,
-			summary  = EXCLUDED.summary`,
-		a.RunID, a.TaskID, a.BaseURL, a.Summary)
+			base_url        = EXCLUDED.base_url,
+			summary         = EXCLUDED.summary,
+			brief           = EXCLUDED.brief,
+			screenshot_path = EXCLUDED.screenshot_path,
+			qa_passed       = EXCLUDED.qa_passed,
+			qa_total        = EXCLUDED.qa_total,
+			cost_rubles     = EXCLUDED.cost_rubles,
+			attempts        = EXCLUDED.attempts`,
+		a.RunID, a.TaskID, a.BaseURL, a.Summary,
+		a.Brief, a.ScreenshotPath, a.QAPassed, a.QATotal, a.CostRubles, a.Attempts)
 	return err
 }
 
@@ -466,10 +477,14 @@ func (r *PostgresRegistry) GetRun(ctx context.Context, runID string) (RunDetail,
 	}
 
 	err = r.pool.QueryRow(ctx, `
-		SELECT run_id, task_id, base_url, summary
+		SELECT run_id, task_id, base_url, summary,
+		       brief, screenshot_path, qa_passed, qa_total, cost_rubles, attempts
 		FROM pending_approvals WHERE run_id=$1`, runID).
 		Scan(&d.pendingBuf.RunID, &d.pendingBuf.TaskID,
-			&d.pendingBuf.BaseURL, &d.pendingBuf.Summary)
+			&d.pendingBuf.BaseURL, &d.pendingBuf.Summary,
+			&d.pendingBuf.Brief, &d.pendingBuf.ScreenshotPath,
+			&d.pendingBuf.QAPassed, &d.pendingBuf.QATotal,
+			&d.pendingBuf.CostRubles, &d.pendingBuf.Attempts)
 	switch {
 	case err == nil:
 		found = true

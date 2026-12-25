@@ -70,6 +70,12 @@ func main() {
 	if err := approval.StartTelegramBot(ctx, approval.TelegramBotConfig{
 		Token:          cfg.TelegramToken,
 		AllowedChatIDs: allowed,
+		// WP-10: card links + QA screenshot photo (WORKSPACE_ROOT).
+		Card: approval.CardOpts{
+			PublicBaseURL: cfg.PublicBaseURL,
+			QueueURL:      cfg.ApprovalsQueueURL(),
+			WorkspaceRoot: cfg.WorkspaceRoot,
+		},
 	}, svc, log); err != nil {
 		log.Error("telegram bot", "err", err)
 		os.Exit(1)

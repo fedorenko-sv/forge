@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS pending_approvals (
     summary   text NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now()
 );
+-- WP-10: card fields (brief, screenshot_path, qa_passed, qa_total,
+-- cost_rubles, attempts) are added by migration 0002_approval_card_fields.sql.
 
 CREATE INDEX IF NOT EXISTS stage_runs_run_idx ON stage_runs (run_id);
 CREATE INDEX IF NOT EXISTS pending_created_idx ON pending_approvals (created_at);

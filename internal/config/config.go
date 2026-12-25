@@ -5,6 +5,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Config is the full runtime configuration, shared by all binaries.
@@ -38,8 +39,33 @@ type Config struct {
 	// Browser (go-rod CDP connect endpoint of headless-shell in Docker)
 	BrowserWS string // BROWSER_WS_URL, default http://localhost:9222
 
+	// Public reachability (WP-10): host the operator's phone can open on
+	// the tailnet. Used ONLY for approval queue/card links — the QA deploy
+	// keeps DeployBase (FORGE_DEPLOY_BASE_URL) for in-container addressing.
+	PublicHost    string // FORGE_PUBLIC_HOST, default "crl-ws-25"
+	PublicBaseURL string // FORGE_PUBLIC_BASE_URL, default "http://crl-ws-25:8095/" (static preview root)
+
 	// Telegram approval channel
 	TelegramToken string // TELEGRAM_BOT_TOKEN, empty disables the bot
+}
+
+// ApprovalsQueueURL is the phone-openable link to the web approval queue
+// (WP-10): http://<PublicHost>:<web port>/approvals. The port comes from
+// WebAddr (default :8091) so one env (FORGE_PUBLIC_HOST) moves the host.
+func (c *Config) ApprovalsQueueURL() string {
+	port := "8091"
+	if p := strings.TrimSpace(c.WebAddr); p != "" {
+		if i := strings.LastIndexByte(p, ':'); i >= 0 {
+			if sp := p[i+1:]; sp != "" {
+				port = sp
+			}
+		}
+	}
+	host := strings.TrimSpace(c.PublicHost)
+	if host == "" {
+		host = "crl-ws-25"
+	}
+	return "http://" + host + ":" + port + "/approvals"
 }
 
 // Load reads configuration from the environment with safe defaults.
@@ -66,6 +92,8 @@ func Load() *Config {
 		DeployBase:         getenv("FORGE_DEPLOY_BASE_URL", "http://localhost:8095/"),
 		DeployStaticAddr:   getenv("FORGE_DEPLOY_STATIC_ADDR", ":8095"),
 		BrowserWS:          getenv("BROWSER_WS_URL", "http://localhost:9222"),
+		PublicHost:         getenv("FORGE_PUBLIC_HOST", "crl-ws-25"),
+		PublicBaseURL:      getenv("FORGE_PUBLIC_BASE_URL", "http://crl-ws-25:8095/"),
 		TelegramToken:      os.Getenv("TELEGRAM_BOT_TOKEN"),
 	}
 }
