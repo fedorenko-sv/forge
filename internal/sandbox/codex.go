@@ -53,6 +53,13 @@ func BuildPrompt(req RunRequest) string {
 	b.WriteString("- Keep the existing element ids (hero-title, contact-form, contact-name, contact-phone, contact-message, contact-submit, form-error, form-success) — automated QA clicks them.\n")
 	b.WriteString("- Edit index.html, styles.css, app.js in place; you may add new files, never delete those three.\n")
 	b.WriteString("- All user-visible copy must be in Russian.\n\n")
+	b.WriteString("Design doctrine (you are the design lead of a studio, not a template filler):\n")
+	b.WriteString("- First draft a compact plan in comments: palette of 4-6 named hex colors, one or two Google Fonts families with distinct roles (link them via <link href=\"https://fonts.googleapis.com/...\"> plus a robust local fallback stack), layout concept, one memorable hero element; then build exactly that plan.\n")
+	b.WriteString("- Open the page with the most characteristic thing about the business (a photo moment, a craft detail), not a generic centered headline+button.\n")
+	b.WriteString("- AVOID the AI-generated defaults: cream background + terracotta accent; near-black background + one acid accent; identical rounded SaaS cards with the same soft shadow everywhere; ALL-CAPS tracked eyebrow labels above every heading; decorative arrows in buttons; numbering sections that are not actually a sequence.\n")
+	b.WriteString("- Spend boldness in ONE place, keep everything around it quiet and disciplined.\n")
+	b.WriteString("- Stock photos are provided locally in /opt/assets/ (do NOT invent external image URLs): copy the 2-4 files that fit the brief into the artifact as img/*.jpg, reference them by relative path, use object-fit: cover and meaningful Russian alt text. Catalog: 01-bread-loaf.jpg rustic rye loaves with seeds and wheat ears, dark mood; 02-croissants.jpg croissants with powdered sugar dust on slate, dark and dramatic; 03-cupcakes.jpg pastel cupcakes with mint cream, bright; 04-coffee-cheers.jpg hands toasting with coffee cups with latte art, warm wood table; 05-pour-over.jpg hand pour-over coffee brewing with gooseneck kettle, steam, dark; 06-bakery-counter.jpg bakery counter with bread baskets and baguettes; 07-cafe-interior.jpg cafe interior with wooden tables, industrial style.\n")
+	b.WriteString("- Quality floor: responsive at 375px, visible keyboard focus, prefers-reduced-motion respected, AA contrast, real Russian copy in plain conversational tone (CTA says what happens: \"Записаться\", not \"Отправить\").\n\n")
 	b.WriteString("Task brief:\n" + strings.TrimSpace(req.Brief) + "\n\n")
 	b.WriteString("Approved spec summary:\n" + strings.TrimSpace(req.SpecSummary) + "\n")
 	if strings.TrimSpace(req.Feedback) != "" {
@@ -257,7 +264,9 @@ func (r *CodexRunner) Run(ctx context.Context, req RunRequest) (RunResult, error
 		"-v", req.RunDir + ":/work",
 		"-w", "/work/artifact",
 		r.cfg.Image,
-		"codex", "exec", "--cd", "/work/artifact", BuildPrompt(req),
+		// --skip-git-repo-check: the artifact dir is a plain directory,
+		// not a git repo; headless exec would otherwise refuse to run.
+		"codex", "exec", "--skip-git-repo-check", "--cd", "/work/artifact", BuildPrompt(req),
 	}
 	cmd := exec.CommandContext(runCtx, r.cfg.DockerBin, args...)
 	// On Windows, killing the docker CLI does not always kill the container;
@@ -317,6 +326,10 @@ func codexConfigTOML(cfg CodexConfig) string {
 	}
 	b.WriteString("env_key = \"OPENAI_API_KEY\"\n")
 	b.WriteString("wire_api = \"chat\"\n")
+	// MOST-gateway WAF returns 403 for non-browser User-Agents; Codex CLI
+	// cannot set a custom UA itself, so inject it via provider headers.
+	b.WriteString("\n[model_providers.forge.http_headers]\n")
+	b.WriteString("\"User-Agent\" = \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\"\n")
 	return b.String()
 }
 

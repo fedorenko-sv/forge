@@ -240,7 +240,7 @@ func TestCostFromUsageMath(t *testing.T) {
 	if c.TokensIn != 2000 || c.TokensOut != 1000 {
 		t.Fatalf("tokens not mapped: %+v", c)
 	}
-	want := approxRublesPer1KTokens * 3.0
+	want := DefaultRublesPer1KTokens * 3.0
 	if diff := c.Rubles - want; diff > 1e-9 || diff < -1e-9 {
 		t.Fatalf("rubles=%v want %v", c.Rubles, want)
 	}

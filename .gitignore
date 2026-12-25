@@ -11,3 +11,6 @@ temporal-dev.db
 
 # scripts/e2e_up.sh runtime dir (pids, logs, prebuilt bins)
 .e2e/
+
+# local codegen build inputs (large binary, rebuilt by hand)
+deploy/codex/vendor/

@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fedorenko-sv/forge/internal/domain"
@@ -44,18 +46,26 @@ func mustReadPrompt(path string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// approxRublesPer1KTokens is a demo-only heuristic price for the cheap text
-// stages; per architecture-review economics the ₽ column is an estimate (R7).
-const approxRublesPer1KTokens = 0.3
+// DefaultRublesPer1KTokens is a heuristic price used until the operator
+// supplies the real MOST tariff; per architecture-review economics the ₽
+// column is an estimate (R7). Override with FORGE_PRICE_RUBLES_PER_1K.
+const DefaultRublesPer1KTokens = 0.3
+
+func priceRublesPer1K() float64 {
+	if v, err := strconv.ParseFloat(os.Getenv("FORGE_PRICE_RUBLES_PER_1K"), 64); err == nil && v > 0 {
+		return v
+	}
+	return DefaultRublesPer1KTokens
+}
 
 // costFromUsage maps provider usage into the domain Cost contract: tokens are
 // exact when the provider returned usage and Estimated propagates its
-// heuristic flag; Rubles is always the heuristic demo rate above.
+// heuristic flag; Rubles is the configured heuristic rate above.
 func costFromUsage(u llm.Usage) domain.Cost {
 	return domain.Cost{
 		TokensIn:  int64(u.PromptTokens),
 		TokensOut: int64(u.CompletionTokens),
-		Rubles:    approxRublesPer1KTokens * float64(u.PromptTokens+u.CompletionTokens) / 1000.0,
+		Rubles:    priceRublesPer1K() * float64(u.PromptTokens+u.CompletionTokens) / 1000.0,
 		Estimated: u.Estimated,
 	}
 }
