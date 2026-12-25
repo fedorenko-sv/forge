@@ -381,6 +381,16 @@ type ApprovalRequest struct {
 	BaseURL   string   `json:"base_url"`
 	Summary   string   `json:"summary"`
 	ReportRef *FileRef `json:"report_ref,omitempty"`
+
+	// WP-10 (integration glue, architect-sanctioned): data for the human
+	// approval card. All optional — zero values keep the legacy card, and
+	// old pending_approvals rows read back with them empty.
+	Brief          string  `json:"brief,omitempty"`           // task brief, source of title + excerpt
+	ScreenshotPath string  `json:"screenshot_path,omitempty"` // first QA screenshot, FileRef.RelPath (relative to <WORKSPACE_ROOT>/<run_id>/)
+	QAPassed       int     `json:"qa_passed,omitempty"`       // passed QA checks
+	QATotal        int     `json:"qa_total,omitempty"`        // total QA checks
+	CostRubles     float64 `json:"cost_rubles,omitempty"`     // run cost so far
+	Attempts       int     `json:"attempts,omitempty"`        // stage executions so far (regens included)
 }
 
 // ApprovalDecision is the payload of the "approval.decided" signal.

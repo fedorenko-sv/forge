@@ -221,3 +221,87 @@ func TestIntegrationPostgresMigrationReapply(t *testing.T) {
 		t.Fatalf("second Migrate: %v", err)
 	}
 }
+
+// TestIntegrationMigration0002CardFields verifies the WP-10 migration on the
+// live dev database (which predates the new columns): the columns must exist
+// after connect, Migrate must be idempotent, and the card fields must
+// round-trip through EnqueuePending/ListPendingApprovals.
+func TestIntegrationMigration0002CardFields(t *testing.T) {
+	r, ctx := newIntegrationRegistry(t)
+	p := uniquePrefix(t)
+	runID := RunIDForTaskID(p + "-task")
+
+	t.Cleanup(func() {
+		background, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		r.pool.Exec(background, `DELETE FROM pending_approvals WHERE run_id=$1`, runID)
+	})
+
+	// Re-apply must be a no-op (schema_migrations gate + IF NOT EXISTS).
+	if err := r.Migrate(ctx); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT column_name FROM information_schema.columns
+		WHERE table_name='pending_approvals'
+		  AND column_name = ANY($1)`,
+		[]string{"brief", "screenshot_path", "qa_passed", "qa_total", "cost_rubles", "attempts"})
+	if err != nil {
+		t.Fatalf("information_schema: %v", err)
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		have[c] = true
+	}
+	rows.Close()
+	for _, c := range []string{"brief", "screenshot_path", "qa_passed", "qa_total", "cost_rubles", "attempts"} {
+		if !have[c] {
+			t.Errorf("migration 0002: column %s missing on pending_approvals", c)
+		}
+	}
+
+	// Card fields round-trip, including through a re-enqueue (retry upsert).
+	req := domain.ApprovalRequest{
+		RunID: runID, TaskID: p + "-task", BaseURL: "http://crl-ws-25:8095/" + runID + "/",
+		Summary: "ok", Brief: "лендинг для кафе", ScreenshotPath: "qa/00_landing_full.png",
+		QAPassed: 2, QATotal: 3, CostRubles: 4.25, Attempts: 8,
+	}
+	if err := r.EnqueuePending(ctx, req); err != nil {
+		t.Fatalf("EnqueuePending: %v", err)
+	}
+	if err := r.EnqueuePending(ctx, req); err != nil {
+		t.Fatalf("EnqueuePending (retry): %v", err)
+	}
+	list, err := r.ListPendingApprovals(ctx)
+	if err != nil {
+		t.Fatalf("ListPendingApprovals: %v", err)
+	}
+	var got *domain.ApprovalRequest
+	for i := range list {
+		if list[i].RunID == runID {
+			got = &list[i]
+		}
+	}
+	if got == nil {
+		t.Fatal("row not found in ListPendingApprovals")
+	}
+	if got.Brief != req.Brief || got.ScreenshotPath != req.ScreenshotPath ||
+		got.QAPassed != 2 || got.QATotal != 3 || got.CostRubles != 4.25 || got.Attempts != 8 {
+		t.Errorf("card fields round-trip: %+v", *got)
+	}
+
+	// GetRun exposes the same row with card fields.
+	d, found, err := r.GetRun(ctx, runID)
+	if err != nil || !found || d.Pending == nil {
+		t.Fatalf("GetRun: found=%v err=%v", found, err)
+	}
+	if d.Pending.ScreenshotPath != req.ScreenshotPath || d.Pending.QATotal != 3 {
+		t.Errorf("GetRun pending card fields: %+v", *d.Pending)
+	}
+}
