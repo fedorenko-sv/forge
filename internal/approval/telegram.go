@@ -9,10 +9,13 @@
 package approval
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,11 +39,22 @@ const (
 // assertion below keeps it in sync with the library.
 type Notifier interface {
 	SendMessage(ctx context.Context, params *bot.SendMessageParams) (*models.Message, error)
+	SendPhoto(ctx context.Context, params *bot.SendPhotoParams) (*models.Message, error)
 	EditMessageText(ctx context.Context, params *bot.EditMessageTextParams) (*models.Message, error)
 	AnswerCallbackQuery(ctx context.Context, params *bot.AnswerCallbackQueryParams) (bool, error)
 }
 
 var _ Notifier = (*bot.Bot)(nil)
+
+// CardOpts configures WP-10 card rendering/delivery for a flow: where the
+// queue page lives (queue link), which host preview links must carry, and
+// the workspace root used to resolve FileRef-relative screenshot paths.
+// Zero value = defaults: no queue link, default public host, no photos.
+type CardOpts struct {
+	PublicBaseURL string // FORGE_PUBLIC_BASE_URL (preview link host rewrite)
+	QueueURL      string // full web queue link (config.ApprovalsQueueURL)
+	WorkspaceRoot string // absolute WORKSPACE_ROOT (screenshot resolution)
+}
 
 // pendingReject tracks one chat waiting to type its reject feedback.
 type pendingReject struct {
@@ -54,6 +68,7 @@ type TelegramFlow struct {
 	svc     *Service
 	api     Notifier
 	allowed map[int64]struct{}
+	card    CardOpts
 
 	mu      sync.Mutex
 	waiting map[int64]pendingReject // chatID -> pending reject
@@ -62,7 +77,8 @@ type TelegramFlow struct {
 
 // NewTelegramFlow builds the handler core. An empty allow-list denies
 // everything (safe default); build allowedIDs from TELEGRAM_ALLOWED_CHAT_ID.
-func NewTelegramFlow(svc *Service, api Notifier, allowedChatIDs []int64, log *slog.Logger) *TelegramFlow {
+// card carries WP-10 rendering options (zero value = safe legacy behavior).
+func NewTelegramFlow(svc *Service, api Notifier, allowedChatIDs []int64, log *slog.Logger, card CardOpts) *TelegramFlow {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -70,7 +86,7 @@ func NewTelegramFlow(svc *Service, api Notifier, allowedChatIDs []int64, log *sl
 	for _, id := range allowedChatIDs {
 		allowed[id] = struct{}{}
 	}
-	return &TelegramFlow{svc: svc, api: api, allowed: allowed, waiting: map[int64]pendingReject{}, log: log}
+	return &TelegramFlow{svc: svc, api: api, allowed: allowed, card: card, waiting: map[int64]pendingReject{}, log: log}
 }
 
 // ParseAllowedChatIDs parses TELEGRAM_ALLOWED_CHAT_ID ("123" or "123,456").
@@ -93,20 +109,67 @@ func (f *TelegramFlow) Allowed(chatID int64) bool {
 }
 
 // Announce sends one pending approval with approve/reject inline buttons.
+// WP-10: the card is rendered by RenderCard (title + brief excerpt + RU QA
+// verdict + cost/attempts + public preview/queue links). When the run has a
+// QA screenshot on disk it goes out as sendPhoto with the card as caption
+// (trimmed to 1024 chars); otherwise — and on any photo error — the flow
+// falls back to the plain text message, so delivery never depends on files.
 func (f *TelegramFlow) Announce(ctx context.Context, chatID int64, it Item) {
-	text := fmt.Sprintf("Forge: ожидает approval\nrun: %s\ntask: %s\n\n%s",
-		it.Request.RunID, it.Request.TaskID, orNone(it.Request.Summary))
-	if it.Request.BaseURL != "" {
-		text += "\n\nдепло: " + it.Request.BaseURL
+	text := RenderCard(it, f.card.PublicBaseURL, f.card.QueueURL)
+	buttons := &models.InlineKeyboardMarkup{InlineKeyboard: approvalButtons(it.ID)}
+
+	if data, name, ok := f.screenshot(it); ok {
+		msg, err := f.api.SendPhoto(ctx, &bot.SendPhotoParams{
+			ChatID:      chatID,
+			Photo:       &models.InputFileUpload{Filename: name, Data: bytes.NewReader(data)},
+			Caption:     TrimCaption(text),
+			ReplyMarkup: buttons,
+		})
+		if err == nil {
+			f.log.Info("telegram card sent", "chat", chatID, "item", it.ID,
+				"photo", name, "message_id", msg.ID)
+			return
+		}
+		f.log.Warn("telegram photo send failed, falling back to text",
+			"chat", chatID, "item", it.ID, "photo", name, "err", err)
 	}
-	_, err := f.api.SendMessage(ctx, &bot.SendMessageParams{
+
+	msg, err := f.api.SendMessage(ctx, &bot.SendMessageParams{
 		ChatID:      chatID,
 		Text:        text,
-		ReplyMarkup: &models.InlineKeyboardMarkup{InlineKeyboard: approvalButtons(it.ID)},
+		ReplyMarkup: buttons,
 	})
 	if err != nil {
 		f.log.Warn("telegram announce failed", "chat", chatID, "item", it.ID, "err", err)
+		return
 	}
+	f.log.Info("telegram card sent", "chat", chatID, "item", it.ID, "photo", "",
+		"message_id", msg.ID)
+}
+
+// screenshot loads the QA evidence for a queue item: ScreenshotPath is a
+// FileRef.RelPath relative to <WorkspaceRoot>/<run_id>/ (domain contract);
+// absolute paths and root-relative paths are also accepted. ok=false when
+// the path is empty, unconfigured or the file cannot be read.
+func (f *TelegramFlow) screenshot(it Item) (data []byte, name string, ok bool) {
+	rel := strings.TrimSpace(it.Request.ScreenshotPath)
+	if rel == "" || f.card.WorkspaceRoot == "" {
+		return nil, "", false
+	}
+	var candidates []string
+	if filepath.IsAbs(rel) {
+		candidates = append(candidates, rel)
+	} else {
+		candidates = append(candidates,
+			filepath.Join(f.card.WorkspaceRoot, it.Request.RunID, rel),
+			filepath.Join(f.card.WorkspaceRoot, rel))
+	}
+	for _, p := range candidates {
+		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+			return b, filepath.Base(p), true
+		}
+	}
+	return nil, "", false
 }
 
 // AnnouncePending pushes every pending queue item to one chat (/pending).
@@ -269,21 +332,17 @@ func approvalButtons(itemID string) [][]models.InlineKeyboardButton {
 	}
 }
 
-func orNone(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return "(без саммари)"
-	}
-	return s
-}
-
 // ---- long-polling shell ---------------------------------------------------------
 
 // TelegramBotConfig carries what the shell needs; the token comes from
 // config.Config.TelegramToken and the allow-list from TELEGRAM_ALLOWED_CHAT_ID
 // (not in the frozen env map yet — read via os.Getenv by the caller).
+// Card (WP-10) configures card rendering: public base URL, queue link,
+// workspace root for the QA screenshot photo.
 type TelegramBotConfig struct {
 	Token          string
 	AllowedChatIDs []int64
+	Card           CardOpts
 }
 
 // StartTelegramBot runs go-telegram/bot long polling until ctx is done
@@ -299,7 +358,7 @@ func StartTelegramBot(ctx context.Context, cfg TelegramBotConfig, svc *Service, 
 	// The flow needs the bot as Notifier while the bot needs the flow as
 	// handler: break the cycle with a late-bound reference.
 	nb := &lateNotifier{}
-	flow := NewTelegramFlow(svc, nb, cfg.AllowedChatIDs, log)
+	flow := NewTelegramFlow(svc, nb, cfg.AllowedChatIDs, log, cfg.Card)
 	b, err := bot.New(cfg.Token,
 		bot.WithCallbackQueryDataHandler("forge:", bot.MatchTypePrefix,
 			func(ctx context.Context, _ *bot.Bot, u *models.Update) {
@@ -318,6 +377,26 @@ func StartTelegramBot(ctx context.Context, cfg TelegramBotConfig, svc *Service, 
 	}
 	nb.b = b
 	log.Info("telegram bot started (long polling)", "allowed_chats", len(cfg.AllowedChatIDs))
+
+	// WP-10 push model: on startup, re-announce everything still pending so
+	// the operator's phone gets the photo cards without asking /pending.
+	// Duplicate-safe: afterDecide + R8 keep re-decides harmless.
+	go func() {
+		items, err := svc.Queue.List(ctx)
+		if err != nil {
+			log.Warn("startup pending announce: queue list failed", "err", err)
+			return
+		}
+		if len(items) == 0 {
+			return
+		}
+		for _, chatID := range cfg.AllowedChatIDs {
+			for _, it := range items {
+				flow.Announce(ctx, chatID, it)
+			}
+		}
+	}()
+
 	b.Start(ctx)
 	return nil
 }
@@ -327,6 +406,10 @@ type lateNotifier struct{ b *bot.Bot }
 
 func (n *lateNotifier) SendMessage(ctx context.Context, p *bot.SendMessageParams) (*models.Message, error) {
 	return n.b.SendMessage(ctx, p)
+}
+
+func (n *lateNotifier) SendPhoto(ctx context.Context, p *bot.SendPhotoParams) (*models.Message, error) {
+	return n.b.SendPhoto(ctx, p)
 }
 
 func (n *lateNotifier) EditMessageText(ctx context.Context, p *bot.EditMessageTextParams) (*models.Message, error) {
