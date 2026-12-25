@@ -266,7 +266,10 @@ func (r *CodexRunner) Run(ctx context.Context, req RunRequest) (RunResult, error
 		r.cfg.Image,
 		// --skip-git-repo-check: the artifact dir is a plain directory,
 		// not a git repo; headless exec would otherwise refuse to run.
-		"codex", "exec", "--skip-git-repo-check", "--cd", "/work/artifact", BuildPrompt(req),
+		// --sandbox workspace-write: exec defaults to a read-only sandbox;
+		// the whole job is writing the artifact files.
+		"codex", "exec", "--skip-git-repo-check", "--sandbox", "workspace-write",
+		"--cd", "/work/artifact", BuildPrompt(req),
 	}
 	cmd := exec.CommandContext(runCtx, r.cfg.DockerBin, args...)
 	// On Windows, killing the docker CLI does not always kill the container;
